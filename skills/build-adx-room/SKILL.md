@@ -45,8 +45,18 @@ python -B scripts/build.py maj --source "$src" --work "$newDir" --unity "$unityE
 - Unity 包下载不稳定时，在准备阶段追加 `--packages-from "$importedProject"`，指向**可信、同基线**且已完整导入过的 Unity 工程。脚本复用该工程 Library/PackageCache 中的 Git 和注册表依赖，SQLite 可从 ThirdParty/SQLiteNet 读取。Git 包内容依赖该工程的可信度。Gradle、许可证等仍可能需要网络。
 - 观察工作目录的 `unity.log` 和 `upm.log`。导入失败先查缺失依赖，修复后再继续。输出 ARM64 `MajdataPlay-LAN.apk`，包名 `net.majdata.majdataplay.lan`。个人皮肤不随源码提供。
 
+### Gradle 离线补打包
+
+仅当 Unity 已完整导出本次构建的 Android 工程，且最后的 Gradle 步骤因网络失败时使用。等 Unity 退出，确认本次工作目录内有 `MajdataPlay/Library/Bee/Android/Prj/IL2CPP/Gradle` 及 ARM64 的 libil2cpp.so。若使用已有缓存，将 `$env:GRADLE_USER_HOME` 指向可信的完整 Gradle 缓存根目录。默认沿用工作目录下的 GRADLE_USER_HOME。此步骤不能补齐缺失依赖。
+
+```powershell
+python -B scripts/finish_maj_offline.py --work "$newDir" --unity "$unityExe"
+```
+
+脚本用隔离副本运行 Gradle，保留导出时的服务地址和签名设置。成功后按 Output 行交付 `MajdataPlay-LAN-offline.apk`。如需更新源码或服务地址，重新从准备阶段构建。
+
 ## 交付
 
-以返回码 0、末行 Verified 和 APK 实际存在为准，报告完整路径、包名、SHA-256 和测试范围。构建通过不能代表双机互通。用户要求实测时先识别设备和签名，优先保留客户端数据。用相同房间服务检查同房、提名缩略图、未缓存下载、准备、开局、排名及结算。区分模拟对端和真实双机。
+以返回码 0、日志中出现 Verified 和 APK 实际存在为准，报告完整路径、包名、SHA-256 和测试范围。构建通过不能代表双机互通。用户要求实测时先识别设备和签名，优先保留客户端数据。用相同房间服务检查同房、提名缩略图、未缓存下载、准备、开局、排名及结算。区分模拟对端和真实双机。
 
 修改协议时，Maj 的源文件位于 `assets/maj/overlay/Assets/Scripts/Misc/Net/Lan`，场景接入由 `assets/maj/integration.patch` 提供。ADX 的 Java 层在 `assets/adx/src/io/chartroom/adxpatch`，本进程的游戏选曲与成绩桥接在 `assets/adx/native`。

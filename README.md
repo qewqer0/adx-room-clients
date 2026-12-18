@@ -20,6 +20,7 @@ Codex 可直接把整个 [build-adx-room](skills/build-adx-room) 目录复制到
 ## 运行条件
 
 - 在 Windows 上使用 Python 3.11.4 或更高版本。ADX 需要 JDK、Android SDK/NDK 和 cryptography。Maj 需要 Git、指定版本的 Unity 和 Android Build Support。
+- Maj 支持复用同版本 Unity 工程的依赖。已有完整 Gradle 缓存时，也可从本次 Unity 导出工程[离线生成 APK](skills/build-adx-room/SKILL.md#gradle-离线补打包)。
 - 构建时通过 `--server` 传入服务端 HTTPS 源站。示例域名是占位符，不能直接联机。服务端单独部署，两端选择同一个服务。升级时应用可能保留旧地址。
 - Android 的共享目录为 `/sdcard/data/ADX` 和 `/sdcard/data/MajDataPlay`，按系统提示授予访问权限。ADX 可将本地谱面压缩包放在 `/sdcard/data/ADX/import`。本仓库不包含无线调试、跨应用数据迁移或个人签名。
 - 构建输出仅供本机验证。已有同包名客户端时先检查签名，避免覆盖或卸载造成数据丢失。请勿把含有密钥、原始游戏内容的工作目录提交到 Git。
