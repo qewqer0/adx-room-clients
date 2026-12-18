@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "version": 1,
+  "room": {
+    "layout": "columns",
+    "first": "chart",
+    "actions": "bottom",
+    "chartLabel": "本轮谱面",
+    "membersLabel": "房间成员"
+  },
+  "draw": {
+    "motion": "fade",
+    "easing": "brake",
+    "steps": 24,
+    "transitionMs": 120,
+    "drawingLabel": "正在随机选谱",
+    "lockedLabel": "本轮谱面已锁定"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "version": 2,
+  "room": {
+    "layout": "stack",
+    "first": "players",
+    "actions": "top",
+    "widthDp": 625,
+    "paddingDp": 20,
+    "gapDp": 10,
+    "radiusDp": 16,
+    "panel": "#1B1629",
+    "card": "#2B2140",
+    "border": "#4A3865",
+    "accent": "#D8B6FA",
+    "chartLabel": "谱面与抽签",
+    "membersLabel": "当前玩家"
+  },
+  "draw": {
+    "motion": "slide",
+    "easing": "strongBrake",
+    "steps": 12,
+    "transitionMs": 220,
+    "travelDp": 30,
+    "progress": true,
+    "drawingLabel": "候选谱面滚动中",
+    "lockedLabel": "已抽中本轮谱面"
+  }
+}

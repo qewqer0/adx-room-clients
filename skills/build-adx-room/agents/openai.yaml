@@ -1,0 +1,4 @@
+interface:
+  display_name: "ADX / Maj 联机客户端打包"
+  short_description: "用 AstroDX 原版 APK 或 MajdataPlay 源码构建并验证联机版"
+  default_prompt: "请使用 $build-adx-room，根据我提供的输入构建联机客户端并验证 APK。"
