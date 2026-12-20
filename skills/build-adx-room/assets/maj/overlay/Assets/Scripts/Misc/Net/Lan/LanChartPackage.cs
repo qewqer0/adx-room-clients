@@ -414,5 +414,206 @@ namespace MajdataPlay.Net.Lan
             }
             return total > 0 ? total : throw new InvalidDataException("A required song file is empty.");
         }
+
+        /// <summary>Validated lengths and SHA-256 values of the two playable files, independent of the ZIP.</summary>
+        internal readonly record struct LibraryPair(string Chart, string Track, long ChartSize, long TrackSize);
+
+        /// <summary>Checks imported collections off the main thread before obtaining any download ticket.</summary>
+        internal static bool ContainsPair(StorageDirectory root, LibraryPair wanted, CancellationToken token)
+        {
+            var pending = new Stack<(StorageDirectory Directory, int Depth)>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            pending.Push((root, 0));
+            while (pending.Count != 0)
+            {
+                token.ThrowIfCancellationRequested();
+                var (directory, depth) = pending.Pop();
+                if (!seen.Add(directory.Location))
+                {
+                    continue;
+                }
+                try
+                {
+                    var entries = directory.EnumerateEntries().ToArray();
+                    if (MatchesPair(directory, entries, wanted, token))
+                    {
+                        return true;
+                    }
+                    foreach (var entry in entries)
+                    {
+                        if (depth < 20 && entry.IsDirectory && !entry.IsHidden &&
+                            !entry.Name.StartsWith("incoming-", StringComparison.Ordinal))
+                        {
+                            pending.Push((new StorageDirectory(directory.FileSystem, entry.Location), depth + 1));
+                        }
+                    }
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    // A removed SD card or unreadable song must not hide other matches.
+                }
+            }
+            return false;
+        }
+
+        /// <summary>Selects the actual playable pair. Never match a title, cover, ZIP name or archive hash.</summary>
+        private static bool MatchesPair(StorageDirectory directory, FileSystemEntry[] entries, LibraryPair wanted,
+            CancellationToken token)
+        {
+            FileSystemEntry? text = null;
+            FileSystemEntry? track = null;
+            foreach (var item in entries)
+            {
+                if (item.IsDirectory)
+                {
+                    continue;
+                }
+                if (item.Name.Equals(SongStorage.ChartFileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (text != null)
+                    {
+                        return false;
+                    }
+                    text = item;
+                }
+                else if (SongStorage.SupportedTrackFileNames.Contains(item.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (track != null)
+                    {
+                        return false;
+                    }
+                    track = item;
+                }
+            }
+            if (text == null || track == null || text.Length is > 0 && text.Length != wanted.ChartSize ||
+                track.Length is > 0 && track.Length != wanted.TrackSize)
+            {
+                return false;
+            }
+            return MatchesLibraryFile(new StorageFile(directory.FileSystem, text.Location), wanted.ChartSize, wanted.Chart, token)
+                && MatchesLibraryFile(new StorageFile(directory.FileSystem, track.Location), wanted.TrackSize, wanted.Track, token);
+        }
+
+        /// <summary>Verifies the exact number of bytes as well as the digest on storage backends without lengths.</summary>
+        private static bool MatchesLibraryFile(StorageFile file, long size, string digest, CancellationToken token)
+        {
+            if (size <= 0 || size > MaxPackageBytes)
+            {
+                return false;
+            }
+            token.ThrowIfCancellationRequested();
+            using var stream = file.OpenRead();
+            using var sha = SHA256.Create();
+            using var hash = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write, true);
+            if (CopyBounded(stream, hash, (int)size, token) != size)
+            {
+                return false;
+            }
+            hash.FlushFinalBlock();
+            return string.Equals(BitConverter.ToString(sha.Hash!).Replace("-", string.Empty), digest,
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Installs the playable files into a permanent Maj collection, never the temporary room cache.</summary>
+        /// <param name="bytes">One bounded library ZIP download.</param>
+        /// <param name="token">Cancellation requested before committing the chart.</param>
+        /// <param name="expected">Optional authenticated metadata received before this download.</param>
+        /// <returns>Content folder and whether a new chart was committed.</returns>
+        internal static (string Key, bool Added) InstallLibrary(byte[] bytes, CancellationToken token, LibraryPair? expected = null)
+        {
+            if (bytes.Length is 0 or > MaxPackageBytes)
+            {
+                throw new InvalidDataException("Invalid library package size.");
+            }
+            token.ThrowIfCancellationRequested();
+            using var archive = new ZipArchive(new MemoryStream(bytes, false), ZipArchiveMode.Read);
+            var (chart, track, cover) = SelectEntries(archive);
+            var root = MajEnv.ChartDirectory.CreateDirectory("Online");
+            var stage = root.CreateDirectory("incoming-" + Guid.NewGuid().ToString("N"));
+            var committed = false;
+            try
+            {
+                var trackName = "track" + Path.GetExtension(track.Name).ToLowerInvariant();
+                if (!SongStorage.SupportedTrackFileNames.Contains(trackName))
+                {
+                    throw new InvalidDataException("Unsupported track format.");
+                }
+                var textHash = ExtractLibraryFile(chart, stage, SongStorage.ChartFileName, MaxChartBytes, token);
+                var audioHash = ExtractLibraryFile(track, stage, trackName, MaxPackageBytes, token);
+                var pair = new LibraryPair(textHash, audioHash, chart.Length, track.Length);
+                if (expected is { } reference && reference != pair)
+                {
+                    throw new InvalidDataException("The library changed during the download.");
+                }
+                // A library id may identify a file inside another ZIP. Deduplicate the playable pair instead.
+                var key = LanRoomClient.Hash(Encoding.ASCII.GetBytes(textHash + audioHash));
+                var known = root.FindDirectory(key);
+                if (known != null)
+                {
+                    if (MatchesPair(known, known.EnumerateEntries().ToArray(), pair, token))
+                    {
+                        using var existing = SongDetail.Load(known, null, token);
+                        return (key, false);
+                    }
+                    // The old directory now contains a player's edit. Keep both versions.
+                    key = LanRoomClient.Hash(Encoding.ASCII.GetBytes(key + Guid.NewGuid().ToString("N")));
+                }
+                if (cover != null)
+                {
+                    Extract(cover, stage, cover.Name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+                        ? "bg.png" : "bg.jpg", MaxCoverBytes, token);
+                }
+                using (SongDetail.Load(stage, null, token))
+                {
+                    // Keep invalid metadata out of the live collection.
+                }
+                token.ThrowIfCancellationRequested();
+                stage.Rename(key);
+                committed = true;
+                return (key, true);
+            }
+            finally
+            {
+                if (!committed)
+                {
+                    stage.Delete(true);
+                }
+            }
+        }
+
+        /// <summary>Hashes the exact bytes written while extracting one whitelisted chart file.</summary>
+        private static string ExtractLibraryFile(ZipArchiveEntry entry, StorageDirectory destination, string name,
+            int limit, CancellationToken token)
+        {
+            using var source = entry.Open();
+            using var file = destination.CreateFile(name).OpenWrite();
+            using var hash = SHA256.Create();
+            using var output = new CryptoStream(file, hash, CryptoStreamMode.Write, true);
+            if (CopyBounded(source, output, limit, token) != entry.Length)
+            {
+                throw new InvalidDataException("Incomplete chart file.");
+            }
+            output.FlushFinalBlock();
+            return BitConverter.ToString(hash.Hash!).Replace("-", string.Empty).ToLowerInvariant();
+        }
+
+        /// <summary>Confirms an earlier download still exists before labeling a row as installed.</summary>
+        internal static bool HasLibraryChart(string key)
+        {
+            if (!LanRoomClient.IsHash(key))
+            {
+                return false;
+            }
+            try
+            {
+                var saved = MajEnv.ChartDirectory.FindDirectory("Online")?.FindDirectory(key);
+                return saved != null && saved.FindFile(SongStorage.ChartFileName) != null &&
+                    saved.EnumerateEntries().Any(file => !file.IsDirectory && SongStorage.SupportedTrackFileNames.Contains(file.Name));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
     }
 }

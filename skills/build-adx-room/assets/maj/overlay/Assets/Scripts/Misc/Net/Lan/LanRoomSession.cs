@@ -695,7 +695,7 @@ namespace MajdataPlay.Net.Lan
             }
             else if (round.Cloud && _scoreDirty)
             {
-                _nextPoll = Math.Min(_nextPoll, Math.Max(LanRoomClient.Now, _lastScoreSent + 200));
+                _nextPoll = Math.Min(_nextPoll, Math.Max(LanRoomClient.Now, _lastScoreSent + 650));
             }
         }
 
@@ -897,7 +897,7 @@ namespace MajdataPlay.Net.Lan
                     var delay = IsCloud ? (Phase switch
                     {
                         "lobby" or "results" => 5000,
-                        "playing" when _scoreStatus == "playing" => _scoreDirty ? 200 : 1000,
+                        "playing" when _scoreStatus == "playing" => _scoreDirty ? 650 : 1000,
                         "playing" => 5000,
                         _ => 300
                     }) : (Phase == "lobby" ? 2000 : 650);

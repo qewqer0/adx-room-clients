@@ -15,8 +15,8 @@ namespace MajdataPlay.Net.Lan
     {
         /// <summary>Built-in service addresses. Custom addresses remain editable.</summary>
         private const string AdxServer = "https://rooms.example.org";
-        /// <summary>Original Maj room service.</summary>
-        private const string MajServer = "https://maj.example.org";
+        /// <summary>Cloudflare Pages gateway for the second independent room service.</summary>
+        private const string MajServer = "https://edge.example.org";
         /// <summary>Wire values in the order shown by the room type picker.</summary>
         private static readonly string[] RoomTypes = { "fixed", "rotation", "winner", "random" };
         /// <summary>Selected creation mode, discovery page and archive cursor.</summary>
@@ -52,11 +52,8 @@ namespace MajdataPlay.Net.Lan
         {
             _address.text = address;
             _password.text = _code.text = string.Empty;
-            if (address == MajServer)
-            {
-                _roomType = 0;
-                TextOf(_typeButton).text = TypeLabel(0);
-            }
+            PlayerPrefs.SetString("LanRoomAddress", address);
+            PlayerPrefs.Save();
         }
 
         /// <summary>Invalidates room codes belonging to the previous server.</summary>

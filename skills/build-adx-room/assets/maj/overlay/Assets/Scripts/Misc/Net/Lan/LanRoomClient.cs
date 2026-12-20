@@ -239,7 +239,7 @@ namespace MajdataPlay.Net.Lan
             request.certificateHandler = bootstrap ?? certificate;
             request.disposeCertificateHandlerOnDispose = false;
             var chartTransfer = difficulty is not null || limit == LanChartPackage.MaxPackageBytes;
-            request.timeout = chartTransfer ? 480 : limit > MaxJsonBytes ? 40 : 7;
+            request.timeout = chartTransfer ? 480 : limit > MaxJsonBytes ? 40 : _address.IsLoopback ? 7 : 20;
             request.redirectLimit = 0;
             request.SetRequestHeader("X-Room-Client", "majdata");
             request.SetRequestHeader("X-Room-Individual-Return", "1");

@@ -1,6 +1,16 @@
 # ADX Room Clients
 
-用一份 Skill 从两种输入构建支持 ADX 房间协议的 Android 客户端。每条路线可以单独使用。仓库只包含客户端联机源码、集成补丁、测试和构建工具，不提供游戏本体、原版 APK、已签名安装包、谱面或个人皮肤。
+## MajdataPlay 联机修改版源码下载
+
+**[下载 MajdataPlay 完整对应源码 ZIP](https://github.com/qewqer0/adx-room-clients/releases/download/maj-2.1.3-r35/MajdataPlay-Online-2.1.3-r35-source.zip)** · [版本与校验值](MAJ-SOURCE.md) · [发布页](https://github.com/qewqer0/adx-room-clients/releases/tag/maj-2.1.3-r35) · [GPL-3.0 许可](LICENSE)
+
+2026-12-20 更新。qewqer0 基于 TeamMajdata 的 MajdataPlay 制作了非官方安卓联机修改版。**r35** 的 Unity 工程可直接查看，源码包还可以还原 **r34、r31、lan.30、lan.29**。按手机应用信息中的版本选择，早期同名 APK 可按 SHA-256 对照。解压后先看 `README.txt`。
+
+GitHub 自动生成的 “Source code (zip)” 只含仓库文件。需要完整 Unity 工程，请选上面的 **MajdataPlay-Online-2.1.3-r35-source.zip** 附件。它包含上游工程文件、固定子模块、联机改动、构建脚本和许可。无需账号或群验证即可获取。
+
+## 两种构建方式
+
+想从 Git 开始构建时，可以使用下方的 Skill。两条路线可以单独使用。仓库保留可审阅的客户端联机源码、集成补丁、测试和构建工具。未上传原版 APK、已签名安装包或私人签名。
 
 | 路线 | 自备输入 | 输出 |
 | --- | --- | --- |
@@ -21,7 +31,7 @@ Codex 可直接把整个 [build-adx-room](skills/build-adx-room) 目录复制到
 
 - 在 Windows 上使用 Python 3.11.4 或更高版本。ADX 需要 JDK、Android SDK/NDK 和 cryptography。Maj 需要 Git、指定版本的 Unity 和 Android Build Support。
 - Maj 支持复用同版本 Unity 工程的依赖。已有完整 Gradle 缓存时，也可从本次 Unity 导出工程[离线生成 APK](skills/build-adx-room/SKILL.md#gradle-离线补打包)。
-- 构建时通过 `--server` 传入服务端 HTTPS 源站。示例域名是占位符，不能直接联机。服务端单独部署，两端选择同一个服务。升级时应用可能保留旧地址。
+- 构建时通过 `--server` 传入服务端 HTTPS 源站。Maj 还可用 `--edge` 和 `--mirror` 分别指定备用服及只存谱包的镜像。示例域名是占位符，不能直接联机。服务端单独部署，两端选择同一个服务。升级时应用可能保留旧地址。
 - Android 的共享目录为 `/sdcard/data/ADX` 和 `/sdcard/data/MajDataPlay`，按系统提示授予访问权限。ADX 可将本地谱面压缩包放在 `/sdcard/data/ADX/import`。本仓库不包含无线调试、跨应用数据迁移或个人签名。
 - 构建输出仅供本机验证。已有同包名客户端时先检查签名，避免覆盖或卸载造成数据丢失。请勿把含有密钥、原始游戏内容的工作目录提交到 Git。
 
@@ -34,6 +44,8 @@ Codex 可直接把整个 [build-adx-room](skills/build-adx-room) 目录复制到
 | 谱包与提名缩略图 | [CloudChartPackage.java](skills/build-adx-room/assets/adx/src/io/chartroom/adxpatch/CloudChartPackage.java) | [LanChartPackage.cs](skills/build-adx-room/assets/maj/overlay/Assets/Scripts/Misc/Net/Lan/LanChartPackage.cs) |
 | 局内排名与结算 | [RoomLiveRankings.java](skills/build-adx-room/assets/adx/src/io/chartroom/adxpatch/RoomLiveRankings.java) | [LanRoomPanel.cs](skills/build-adx-room/assets/maj/overlay/Assets/Scripts/Misc/Net/Lan/LanRoomPanel.cs) |
 | 游戏接入 | [Android 活动和原生桥接](skills/build-adx-room/assets/adx) | [场景、布局、音频及移动端适配补丁](skills/build-adx-room/assets/maj/integration.patch) |
+
+Maj r35 包括服务器预设、注册登录和改密、在线谱库、下载查重、多线路校验、联机增量计分及阶段心跳。可查看 [谱库客户端](skills/build-adx-room/assets/maj/overlay/Assets/Scripts/Misc/Net/Lan/LanLibraryClient.cs)、[谱库面板](skills/build-adx-room/assets/maj/overlay/Assets/Scripts/Misc/Net/Lan/LanRoomPanel.Library.cs) 和 [修改及来源说明](MAJ-SOURCE.md)。
 
 随机房提名时发送缩略图和谱面标识，中签后才按需上传完整谱包。首次测试可让双方各提名一首不同的曲子，检查封面、下载进度和准备状态，再核对开局、成绩换位、结算和各自返回房间。
 

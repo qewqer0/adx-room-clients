@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.patch -text -whitespace
+# Preserve empty YAML fields in upstream Unity metadata byte for byte.
+skills/build-adx-room/assets/maj/overlay/**/*.meta whitespace=-blank-at-eol

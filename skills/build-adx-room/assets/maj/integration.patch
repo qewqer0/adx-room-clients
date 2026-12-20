@@ -322,18 +322,6 @@ index 9c9bac5..9344e5f 100644
                      "SortbyDefault",
                      "SortbyDes",
                      "SortbyDiff",
-diff --git a/Assets/Scripts/Global/Managers/GameManager.cs b/Assets/Scripts/Global/Managers/GameManager.cs
-index d59470b..cb0f97b 100644
---- a/Assets/Scripts/Global/Managers/GameManager.cs
-+++ b/Assets/Scripts/Global/Managers/GameManager.cs
-@@ -271,7 +271,6 @@ namespace MajdataPlay
-                 return;
-             }
- #endif
--            await UniTask.Delay(1000);
-             if (MajEnv.Mode == RunningMode.Test)
-             {
-                 EnterTestMode();
 diff --git a/Assets/Scripts/Global/Managers/SkinManager.cs b/Assets/Scripts/Global/Managers/SkinManager.cs
 index 3022c4f..0155948 100644
 --- a/Assets/Scripts/Global/Managers/SkinManager.cs
@@ -700,10 +688,9 @@ index 871e452..8016262 100644
 \ No newline at end of file
 +}
 diff --git a/Assets/Scripts/IO/ScreenTouchMapper.cs b/Assets/Scripts/IO/ScreenTouchMapper.cs
-index 0208f0a..b2adcea 100644
 --- a/Assets/Scripts/IO/ScreenTouchMapper.cs
 +++ b/Assets/Scripts/IO/ScreenTouchMapper.cs
-@@ -6,6 +6,7 @@ using MajdataPlay.UnsafeKit;
+@@ -6,6 +6,7 @@
  using UnityEngine;
  using UnityEngine.InputSystem.EnhancedTouch;
  
@@ -711,25 +698,28 @@ index 0208f0a..b2adcea 100644
  namespace MajdataPlay.IO
  {
      /// <summary>Shared screen geometry and touch-radius mapping, updated on Unity's main thread.</summary>
-@@ -14,6 +15,12 @@ namespace MajdataPlay.IO
+@@ -13,6 +14,12 @@
+     {
          public const int TOUCH_ANGLE_SMAPLE_COUNT = 128;
          public const float FINGER_RADIUS_SEGMENT_LENGTH = 0.5f / 4;
- 
++
 +        /// <summary>The inner edge of the mobile gameplay buttons, relative to the visible radius.</summary>
 +        internal const float MobileGameplayRingStart = 0.83f;
 +
 +        /// <summary>The outer edge of the mobile gameplay buttons, relative to the visible radius.</summary>
 +        internal const float MobileGameplayRingEnd = 1.14f;
-+
+ 
          public static float? Override_TouchSimulationRadius { get; set; } = 0.1f;
          public static float? Override_TouchAAreaExtraRadius { get; set; } = 0f;
-         public static float? Override_TouchBAreaExtraRadius { get; set; } = 0f;
-@@ -69,6 +76,15 @@ namespace MajdataPlay.IO
+@@ -69,6 +76,18 @@
          /// <summary>Left, top, right and bottom edges of the secondary screen.</summary>
          public static Vector4 SubScreenEdge { get; set; }
  
 +        /// <summary>Blocks a pointer captured by a scene overlay before projecting it onto virtual buttons.</summary>
 +        internal static Func<Vector2, bool>? OverlayCapturesPointer { get; set; }
++
++        /// <summary>Claims menu contacts in screen pixels using the camera that projects the cabinet UI.</summary>
++        internal static Func<Vector2, Camera, bool>? MenuCapturesPointer { get; set; }
 +
 +        /// <summary>Routes clicks on the song selection character to its original touch animation.</summary>
 +        internal static bool EnableListCharacterTouch { get; set; }
@@ -740,7 +730,7 @@ index 0208f0a..b2adcea 100644
          public static void Init(IReadOnlyDictionary<int, int> instanceID2SensorIndexMappingTable)
          {
              if (IsInitialized) return;
-@@ -127,6 +143,11 @@ namespace MajdataPlay.IO
+@@ -127,6 +146,11 @@
              var renderingOptions = MajEnv.SystemSettings.Rendering;
              var height = Screen.height;
              var width = Screen.width;
@@ -752,7 +742,7 @@ index 0208f0a..b2adcea 100644
              var fingerRad = Override_TouchSimulationRadius ?? FingerRadius;
              var touchRadiusAdjust = touchOptions.TouchRadiusAdjust;
              var aExtraRad = Override_TouchAAreaExtraRadius ?? touchOptions.TouchAAreaExtraRadius;
-@@ -177,6 +198,7 @@ namespace MajdataPlay.IO
+@@ -177,6 +201,7 @@
              UnsafeHelper.Free(_posData);
              _posData = null;
              _unitCircle = ReadOnlyMemory<Vector4>.Empty;
@@ -760,7 +750,7 @@ index 0208f0a..b2adcea 100644
              EnhancedTouchSupport.Disable();
          }
  
-@@ -201,6 +223,30 @@ namespace MajdataPlay.IO
+@@ -201,6 +226,30 @@
                  return;
              }
              var useGameplayTouchEnhancementFeatures = UseGameplayTouchEnhancementFeatures;
@@ -791,7 +781,7 @@ index 0208f0a..b2adcea 100644
              var cubeRay = mainCamera.ScreenToWorldPoint(position);
              var versionBit = ((ulong)_version) << (12 + 34);
              var newP = 0UL;
-@@ -215,14 +261,14 @@ namespace MajdataPlay.IO
+@@ -215,14 +264,14 @@
              var isAnySensorTriggered = false;
              var isInSubScreenRect = (cubeRay.x > subScreenEdge.x && cubeRay.x < subScreenEdge.z) &&
                                      (cubeRay.y > subScreenEdge.w && cubeRay.y < subScreenEdge.y);
@@ -1385,10 +1375,9 @@ index b548efb..3368c3d 100644
          /// <exception cref="UnauthorizedAccessException">Rotating or creating the log file was denied.</exception>
          /// <exception cref="NotSupportedException">The log directory's backend cannot rename or create files.</exception>
 diff --git a/Assets/Scripts/Misc/Base/SongStorage.cs b/Assets/Scripts/Misc/Base/SongStorage.cs
-index 66ce424..0a29f01 100644
 --- a/Assets/Scripts/Misc/Base/SongStorage.cs
 +++ b/Assets/Scripts/Misc/Base/SongStorage.cs
-@@ -244,8 +244,6 @@ namespace MajdataPlay
+@@ -244,8 +244,6 @@
                  {
                      Online.ClearResponseCache();
                  }
@@ -1397,6 +1386,16 @@ index 66ce424..0a29f01 100644
              }
              catch (Exception e)
              {
+@@ -1670,7 +1668,8 @@
+         /// <returns>True when a favorite chart has the same hash.</returns>
+         public static bool IsInMyFavorites(ISongDetail songDetail)
+         {
+-            return s_myFavorites.Any(o => o.Hash == songDetail.Hash);
++            // The visible view may exclude this chart under a search or level filter.
++            return s_myFavorites.Contains(songDetail);
+         }
+         /// <summary>Removes a chart from the committed favorites view and schedules removal of its stored hash.</summary>
+         /// <param name="songDetail">The chart to remove from favorites.</param>
 diff --git a/Assets/Scripts/Misc/Behaviours/UI/Inicators/ListFilteredInicator.cs b/Assets/Scripts/Misc/Behaviours/UI/Inicators/ListFilteredInicator.cs
 index 6450075..ae3b455 100644
 --- a/Assets/Scripts/Misc/Behaviours/UI/Inicators/ListFilteredInicator.cs
@@ -1740,195 +1739,6 @@ index 097af19..dbb4c6a 100644
          public static SimaiChart Scale(this SimaiChart source,float timeScale)
          {
              var timingPoints = source.NoteTimings;
-diff --git a/Assets/Scripts/Misc/Import/ChartImporter.cs b/Assets/Scripts/Misc/Import/ChartImporter.cs
-index 557c2fe..8fdd05a 100644
---- a/Assets/Scripts/Misc/Import/ChartImporter.cs
-+++ b/Assets/Scripts/Misc/Import/ChartImporter.cs
-@@ -25,6 +25,12 @@ namespace MajdataPlay.Import
- {
-     internal static class ChartImporter
-     {
-+        /// <summary>The inbox created under the shared game-data root.</summary>
-+        private const string AutoImportDirectoryName = "AutoImport";
-+
-+        /// <summary>Keeps the original archives after a successful automatic import.</summary>
-+        private const string ImportedDirectoryName = "Imported";
-+
-         /// <summary>Retains the collection handle receiving charts without an explicit collection.</summary>
-         private static StorageDirectory s_importRoot = null!;
-         private static ValueTask s_importTask = UniTask.CompletedTask;
-@@ -92,6 +98,18 @@ namespace MajdataPlay.Import
-         /// <returns>An operation that completes after the startup import flow.</returns>
-         public static async ValueTask OnStartAsync()
-         {
-+            try
-+            {
-+                await ImportDropFolderAsync(MajEnv.RootDirectory);
-+            }
-+            catch (Exception exception)
-+            {
-+                MajDebug.LogWarning(nameof(ChartImporter), $"Could not scan {AutoImportDirectoryName}: {exception.Message}");
-+            }
-+            finally
-+            {
-+                MajInstances.SceneSwitcher.SetLoadingText(string.Empty);
-+            }
- #if ANDROID_RUNTIME
-             var intent = AndroidRuntime.CurrentActivity.GetIntent();
-             if (intent != null)
-@@ -111,6 +129,38 @@ namespace MajdataPlay.Import
-                 await s_importTask;
-             }
-         }
-+
-+        /// <summary>Imports archives from the inbox before the title scene scans the library.</summary>
-+        /// <param name="root">The root containing the automatically managed inbox.</param>
-+        /// <returns>An operation that completes after checking all immediate files in the inbox.</returns>
-+        internal static async ValueTask ImportDropFolderAsync(StorageDirectory root)
-+        {
-+            var inbox = root.CreateDirectory(AutoImportDirectoryName);
-+            foreach (var entry in new List<FileSystemEntry>(inbox.EnumerateEntries()))
-+            {
-+                if (entry.IsDirectory || IsExcluded(entry) || !IsArchive(entry.Name))
-+                {
-+                    continue;
-+                }
-+                try
-+                {
-+                    s_importRoot = MajEnv.ChartDirectory.CreateDirectory("Import");
-+                    await ImportArchiveAsync(entry, deleteSourceAfterImport: false, inbox.CreateDirectory(ImportedDirectoryName));
-+                }
-+                catch (Exception exception)
-+                {
-+                    MajDebug.LogWarning(nameof(ChartImporter), $"Automatic import failed for '{entry.Name}': {exception.Message}");
-+                }
-+            }
-+        }
-+
-+        /// <summary>Checks whether the filename has an extension handled by the ZIP importer.</summary>
-+        /// <param name="name">The archive filename.</param>
-+        /// <returns>Whether the file can be submitted to the importer.</returns>
-+        private static bool IsArchive(string name)
-+        {
-+            return Path.GetExtension(name).ToLowerInvariant() is ".zip" or ".adx";
-+        }
-         public static void AddImportTask(string tempFilePath)
-         {
-             var entry = FileSystem.GetEntry(tempFilePath);
-@@ -214,17 +264,17 @@ namespace MajdataPlay.Import
-         /// <summary>Extracts one queued archive into a private temporary directory and imports the chart layout it contains.</summary>
-         /// <param name="entry">The queued <c>.zip</c> or <c>.adx</c> archive entry.</param>
-         /// <param name="deleteSourceAfterImport">Whether the source is a consumed temporary file that is deleted afterwards.</param>
-+        /// <param name="archiveDestination">The folder for archiving a successfully imported inbox file, if any.</param>
-         /// <returns>An operation that completes after the archive contents have been imported.</returns>
-         /// <remarks>
-         /// The temporary extraction directory is always removed. The source file is deleted only for a consumed
-         /// temporary file; a document the user picked is left untouched.
-         /// </remarks>
--        private static async ValueTask ImportArchiveAsync(FileSystemEntry entry, bool deleteSourceAfterImport)
-+        private static async ValueTask ImportArchiveAsync(FileSystemEntry entry, bool deleteSourceAfterImport, StorageDirectory? archiveDestination = null)
-         {
--            var extension = Path.GetExtension(entry.Name).ToLowerInvariant();
--            if (extension != ".zip" && extension != ".adx")
-+            if (!IsArchive(entry.Name))
-             {
--                MajDebug.LogError("[ChartImporter] Unsupported extension: " + extension);
-+                MajDebug.LogError("[ChartImporter] Unsupported extension: " + Path.GetExtension(entry.Name));
-                 return;
-             }
-             if (FileSystem.GetEntry(entry.Location) is not { IsDirectory: false })
-@@ -233,12 +283,38 @@ namespace MajdataPlay.Import
-                 return;
-             }
-             var outputDirectory = MajEnv.TempDirectory.CreateDirectory(Guid.NewGuid().ToString());
-+            var copiedCharts = archiveDestination is null ? null : new List<StorageDirectory>();
- 
-             try
-             {
-                 await ExtractArchiveAsync(entry, outputDirectory);
-                 // An archive may hold a single chart, or a collection directory that groups several charts.
--                await ImportContainerAsync(outputDirectory, Path.GetFileNameWithoutExtension(entry.Name));
-+                await ImportContainerAsync(outputDirectory, Path.GetFileNameWithoutExtension(entry.Name), copiedCharts);
-+                if (archiveDestination is not null && copiedCharts is not null)
-+                {
-+                    if (copiedCharts.Count == 0)
-+                    {
-+                        throw new InvalidDataException("No chart with maidata.txt and a supported track was found.");
-+                    }
-+                    var archiveName = entry.Name;
-+                    for (var i = 1; archiveDestination.FindEntry(archiveName) is not null; i++)
-+                    {
-+                        archiveName = $"{Path.GetFileNameWithoutExtension(entry.Name)} ({i}){Path.GetExtension(entry.Name)}";
-+                    }
-+                    FileSystem.File.Move(entry.Location, archiveDestination.Location, archiveName);
-+                    MajDebug.LogInfo(nameof(ChartImporter), $"Automatically imported {copiedCharts.Count} chart(s) from '{entry.Name}'.");
-+                }
-+            }
-+            catch
-+            {
-+                if (copiedCharts is not null)
-+                {
-+                    foreach (var chart in copiedCharts)
-+                    {
-+                        TryDeleteDirectory(chart);
-+                    }
-+                }
-+                throw;
-             }
-             finally
-             {
-@@ -271,16 +347,17 @@ namespace MajdataPlay.Import
-         /// <summary>Imports every chart found in an extracted archive root or in a queued directory.</summary>
-         /// <param name="container">The directory holding the import layout, which may belong to any storage backend.</param>
-         /// <param name="containerName">The chart directory name used when the container itself is a chart.</param>
-+        /// <param name="copiedCharts">Records destinations so an incomplete automatic import can be rolled back.</param>
-         /// <returns>An operation that completes after every detected chart has been copied.</returns>
-         /// <remarks>
-         /// A container chart and an immediate chart child are imported into the <c>Import</c> collection, while charts grouped
-         /// one level deeper are imported into the collection named after their parent.
-         /// </remarks>
--        private static async ValueTask ImportContainerAsync(StorageDirectory container, string containerName)
-+        private static async ValueTask ImportContainerAsync(StorageDirectory container, string containerName, List<StorageDirectory>? copiedCharts = null)
-         {
-             if (IsChartDirectory(container))
-             {
--                await ImportChartAsync(container, s_importRoot, containerName);
-+                await ImportChartAsync(container, s_importRoot, containerName, copiedCharts);
-                 return;
-             }
-             foreach (var childEntry in container.EnumerateEntries())
-@@ -292,7 +369,7 @@ namespace MajdataPlay.Import
-                 var childDirectory = new StorageDirectory(container.FileSystem, childEntry.Location);
-                 if (IsChartDirectory(childDirectory))
-                 {
--                    await ImportChartAsync(childDirectory, s_importRoot, childEntry.Name);
-+                    await ImportChartAsync(childDirectory, s_importRoot, childEntry.Name, copiedCharts);
-                     continue;
-                 }
-                 var charts = GetChartDirectories(childDirectory);
-@@ -305,7 +382,7 @@ namespace MajdataPlay.Import
-                 var collectionDirectory = MajEnv.ChartDirectory.CreateDirectory(childEntry.Name);
-                 foreach (var (chartDirectory, chartName) in charts)
-                 {
--                    await ImportChartAsync(chartDirectory, collectionDirectory, chartName);
-+                    await ImportChartAsync(chartDirectory, collectionDirectory, chartName, copiedCharts);
-                 }
-             }
-         }
-@@ -314,10 +391,12 @@ namespace MajdataPlay.Import
-         /// <param name="source">The chart directory to copy.</param>
-         /// <param name="destinationRoot">The collection directory receiving the chart through its original backend.</param>
-         /// <param name="name">The requested chart directory name.</param>
-+        /// <param name="copiedCharts">Records destinations so an incomplete automatic import can be rolled back.</param>
-         /// <returns>An operation that completes after the chart has been copied.</returns>
--        private static async ValueTask ImportChartAsync(StorageDirectory source, StorageDirectory destinationRoot, string name)
-+        private static async ValueTask ImportChartAsync(StorageDirectory source, StorageDirectory destinationRoot, string name, List<StorageDirectory>? copiedCharts = null)
-         {
-             var destinationDirectory = CreateUniqueDirectory(destinationRoot, name);
-+            copiedCharts?.Add(destinationDirectory);
-             MajInstances.SceneSwitcher.SetLoadingText($"Importing...\n{name}");
-             StorageDirectoryTransfer.Copy(source, destinationDirectory);
-             await UniTask.Yield();
 diff --git a/Assets/Scripts/Misc/Rendering/AndroidGraphicsStateTrace.cs b/Assets/Scripts/Misc/Rendering/AndroidGraphicsStateTrace.cs
 index 017b377..1cabe87 100644
 --- a/Assets/Scripts/Misc/Rendering/AndroidGraphicsStateTrace.cs
@@ -6158,10 +5968,9 @@ index 83cfd56..9c84909 100644
          /// Converts the gameplay sprite stack to parent-relative Z coordinates.
          /// Smaller Z coordinates are drawn closer to the gameplay camera.
 diff --git a/Assets/Scripts/Scenes/List/CenterCoverDisplayer.cs b/Assets/Scripts/Scenes/List/CenterCoverDisplayer.cs
-index d8ca7e8..4c360ef 100644
 --- a/Assets/Scripts/Scenes/List/CenterCoverDisplayer.cs
 +++ b/Assets/Scripts/Scenes/List/CenterCoverDisplayer.cs
-@@ -68,6 +68,9 @@ namespace MajdataPlay.Scenes.List
+@@ -68,6 +68,9 @@
          private readonly ListConfig _listConfig = MajEnv.RuntimeConfig?.List ?? new();
  
          private const float BG_COVER_FADE_IN_DURATION_SEC = 0.3f;
@@ -6171,6 +5980,26 @@ index d8ca7e8..4c360ef 100644
          
          protected override void Awake()
          {
+@@ -156,11 +159,17 @@
+             }
+             _favoriteRoot?.SetActive(visible);
+         }
++        /// <summary>Hides chart details on both displays when the selected collection becomes empty.</summary>
++        /// <param name="state">Whether the current collection has a chart to show.</param>
+         public void SetActive(bool state)
+         {
+             gameObject.SetActive(state);
+-            if(!state)
+-            {
++            // In the tablet scene these displays live on the side panel, outside the center cover.
++            _majRadar.gameObject.SetActive(state);
++            _chartAnalyzer.gameObject.SetActive(state);
++            if (!state)
++            {
++                _currentSongDetail = null;
+                 _bgSongCoverDisplayer.sprite = SpriteLoader.EmptySprite;
+             }
+         }
 diff --git a/Assets/Scripts/Scenes/List/ChartMetadataDisplayer.cs b/Assets/Scripts/Scenes/List/ChartMetadataDisplayer.cs
 index fdf8c70..3991e26 100644
 --- a/Assets/Scripts/Scenes/List/ChartMetadataDisplayer.cs
@@ -6185,10 +6014,9 @@ index fdf8c70..3991e26 100644
                  ListManager.AllBackgroundTasks.Add(_maidataLoadTask);
                  return;
 diff --git a/Assets/Scripts/Scenes/List/CollectionListManager.cs b/Assets/Scripts/Scenes/List/CollectionListManager.cs
-index 5291444..dbdcdd1 100644
 --- a/Assets/Scripts/Scenes/List/CollectionListManager.cs
 +++ b/Assets/Scripts/Scenes/List/CollectionListManager.cs
-@@ -143,16 +143,17 @@ namespace MajdataPlay.Scenes.List
+@@ -143,16 +143,17 @@
  
              var levels = song.Levels;
              var direction = Math.Sign(delta);
@@ -6200,9 +6028,10 @@ index 5291444..dbdcdd1 100644
              {
                  pos = WrapIndex(pos + direction, 7);
 -                if (pos < levels.Length && !string.IsNullOrEmpty(levels[pos]))
-+                if (pos < levels.Length && !string.IsNullOrWhiteSpace(levels[pos]))
-                 {
+-                {
 -                    if (pos != _selectedDifficulty)
++                if (pos < levels.Length && !string.IsNullOrWhiteSpace(levels[pos]))
++                {
 +                    if (pos != currentDifficulty)
                      {
 -                        SlideToDifficulty(pos);
@@ -6210,7 +6039,7 @@ index 5291444..dbdcdd1 100644
                      }
                      return;
                  }
-@@ -191,16 +192,16 @@ namespace MajdataPlay.Scenes.List
+@@ -191,16 +192,16 @@
                  DisplayerMoveTo(_listDesiredPos, CollectionTransitionDurationSeconds);
              }
          }
@@ -6230,7 +6059,7 @@ index 5291444..dbdcdd1 100644
          }
  
          
-@@ -212,6 +213,15 @@ namespace MajdataPlay.Scenes.List
+@@ -212,6 +213,37 @@
          {
              ChangeCollection(-1);
          }
@@ -6238,15 +6067,37 @@ index 5291444..dbdcdd1 100644
 +        {
 +            var index = Array.FindIndex(_collections, collection =>
 +                favorite ? collection.Type == ChartStorageType.FavoriteList : collection.IsAllCollection);
-+            if (index >= 0)
++            if (index >= 0 && index != _listDesiredPos)
 +            {
 +                SlideListTo(index, disableAnimation: false, forceUpdate: false);
++                _coverListManager.SlideListToHead();
 +            }
 +        }
++
++        /// <summary>Rebuilds only the mutable favorites tab, including any per-difficulty rank views.</summary>
++        internal void RefreshFavorites()
++        {
++            var index = Array.FindIndex(_collections, collection => collection.Type == ChartStorageType.FavoriteList);
++            if (index < 0)
++            {
++                return;
++            }
++            _collections[index].SortAndFilter(SongStorage.OrderBy);
++            if (SongStorage.OrderBy.SortBy == SortType.ByRank)
++            {
++                BuildRankedViews(index);
++            }
++            if (index == _listDesiredPos)
++            {
++                UpdateSelectedSongCollection();
++                _coverListManager.SetCollection(_currentCollection, keepCursor: false, refreshVisible: true);
++            }
++        }
++
          void ChangeCollection(int delta)
          {
              var targetPosition = _listDesiredPos + delta;
-@@ -375,6 +385,16 @@ namespace MajdataPlay.Scenes.List
+@@ -375,6 +407,16 @@
          void InitCollectionStorage()
          {
              var collections = SongStorage.Collections;
@@ -6263,7 +6114,7 @@ index 5291444..dbdcdd1 100644
              var newCollections = new SongCollection[collections.Length];
  
              Parallel.For(0, collections.Length, i =>
-@@ -401,6 +421,7 @@ namespace MajdataPlay.Scenes.List
+@@ -401,6 +443,7 @@
                          DanInfo = collection.DanInfo,
                          Type = collection.Type,
                          IsVirtual = collection.IsVirtual,
@@ -6271,78 +6122,168 @@ index 5291444..dbdcdd1 100644
                      };
                  }
  
-@@ -497,31 +518,59 @@ namespace MajdataPlay.Scenes.List
-                     }
-                     _easySortedCollections[i] = new SongCollection(originCollection.Name, sortedEasy)
-                     {
+@@ -423,107 +466,7 @@
+                 _reMasterSortedCollections = new SongCollection[collections.Length];
+                 _utageSortedCollections = new SongCollection[collections.Length];
+ 
+-                Parallel.For(0, newCollections.Length, i =>
+-                {
+-                    var originCollection = newCollections[i];
+-                    if (originCollection.Type == ChartStorageType.Recommend)
+-                    {
+-                        // Keep the server's ranking, and the endpoint that impressions are reported to
+-                        _easySortedCollections[i] = originCollection;
+-                        _basicSortedCollections[i] = originCollection;
+-                        _advanceSortedCollections[i] = originCollection;
+-                        _expertSortedCollections[i] = originCollection;
+-                        _masterSortedCollections[i] = originCollection;
+-                        _reMasterSortedCollections[i] = originCollection;
+-                        _utageSortedCollections[i] = originCollection;
+-                        return;
+-                    }
+-                    var songs = originCollection.ToArray();
+-                    var songAndScores = songs.Select(x => (x, ScoreManager.GetSongScores(x))).ToArray();
+-                    var sortedEasy = Array.Empty<ISongDetail>();
+-                    var sortedBasic = Array.Empty<ISongDetail>();
+-                    var sortedAdvance = Array.Empty<ISongDetail>();
+-                    var sortedExpert = Array.Empty<ISongDetail>();
+-                    var sortedMaster = Array.Empty<ISongDetail>();
+-                    var sortedReMaster = Array.Empty<ISongDetail>();
+-                    var sortedUTAGE = Array.Empty<ISongDetail>();
+-                    if (MajEnv.UserSettings.Judge.Mode == Settings.JudgeModeOption.Classic)
+-                    {
+-                        sortedEasy = songAndScores.OrderByDescending(x => x.Item2.Easy.Acc.Classic)
+-                                                  .Select(x => x.x)
+-                                                  .ToArray();
+-                        sortedBasic = songAndScores.OrderByDescending(x => x.Item2.Basic.Acc.Classic)
+-                                                   .Select(x => x.x)
+-                                                   .ToArray();
+-                        sortedAdvance = songAndScores.OrderByDescending(x => x.Item2.Advance.Acc.Classic)
+-                                                     .Select(x => x.x)
+-                                                     .ToArray();
+-                        sortedExpert = songAndScores.OrderByDescending(x => x.Item2.Expert.Acc.Classic)
+-                                                     .Select(x => x.x)
+-                                                     .ToArray();
+-                        sortedMaster = songAndScores.OrderByDescending(x => x.Item2.Master.Acc.Classic)
+-                                                     .Select(x => x.x)
+-                                                     .ToArray();
+-                        sortedReMaster = songAndScores.OrderByDescending(x => x.Item2.ReMaster.Acc.Classic)
+-                                                      .Select(x => x.x)
+-                                                      .ToArray();
+-                        sortedUTAGE = songAndScores.OrderByDescending(x => x.Item2.UTAGE.Acc.Classic)
+-                                                   .Select(x => x.x)
+-                                                   .ToArray();
+-                    }
+-                    else
+-                    {
+-                        sortedEasy = songAndScores.OrderByDescending(x => x.Item2.Easy.Acc.DX)
+-                                                  .Select(x => x.x)
+-                                                  .ToArray();
+-                        sortedBasic = songAndScores.OrderByDescending(x => x.Item2.Basic.Acc.DX)
+-                                                   .Select(x => x.x)
+-                                                   .ToArray();
+-                        sortedAdvance = songAndScores.OrderByDescending(x => x.Item2.Advance.Acc.DX)
+-                                                     .Select(x => x.x)
+-                                                     .ToArray();
+-                        sortedExpert = songAndScores.OrderByDescending(x => x.Item2.Expert.Acc.DX)
+-                                                    .Select(x => x.x)
+-                                                    .ToArray();
+-                        sortedMaster = songAndScores.OrderByDescending(x => x.Item2.Master.Acc.DX)
+-                                                    .Select(x => x.x)
+-                                                    .ToArray();
+-                        sortedReMaster = songAndScores.OrderByDescending(x => x.Item2.ReMaster.Acc.DX)
+-                                                      .Select(x => x.x)
+-                                                      .ToArray();
+-                        sortedUTAGE = songAndScores.OrderByDescending(x => x.Item2.UTAGE.Acc.DX)
+-                                                       .Select(x => x.x)
+-                                                       .ToArray();
+-                    }
+-                    _easySortedCollections[i] = new SongCollection(originCollection.Name, sortedEasy)
+-                    {
 -                        Id = originCollection.Id
-+                        Id = originCollection.Id,
-+                        Type = originCollection.Type,
-+                        DanInfo = originCollection.DanInfo,
-+                        IsVirtual = originCollection.IsVirtual,
-+                        LevelGroup = originCollection.LevelGroup
-                     };
-                     _basicSortedCollections[i] = new SongCollection(originCollection.Name, sortedBasic)
-                     {
+-                    };
+-                    _basicSortedCollections[i] = new SongCollection(originCollection.Name, sortedBasic)
+-                    {
 -                        Id = originCollection.Id
-+                        Id = originCollection.Id,
-+                        Type = originCollection.Type,
-+                        DanInfo = originCollection.DanInfo,
-+                        IsVirtual = originCollection.IsVirtual,
-+                        LevelGroup = originCollection.LevelGroup
-                     };
-                     _advanceSortedCollections[i] = new SongCollection(originCollection.Name, sortedAdvance)
-                     {
+-                    };
+-                    _advanceSortedCollections[i] = new SongCollection(originCollection.Name, sortedAdvance)
+-                    {
 -                        Id = originCollection.Id
-+                        Id = originCollection.Id,
-+                        Type = originCollection.Type,
-+                        DanInfo = originCollection.DanInfo,
-+                        IsVirtual = originCollection.IsVirtual,
-+                        LevelGroup = originCollection.LevelGroup
-                     };
-                     _expertSortedCollections[i] = new SongCollection(originCollection.Name, sortedExpert)
-                     {
+-                    };
+-                    _expertSortedCollections[i] = new SongCollection(originCollection.Name, sortedExpert)
+-                    {
 -                        Id = originCollection.Id
-+                        Id = originCollection.Id,
-+                        Type = originCollection.Type,
-+                        DanInfo = originCollection.DanInfo,
-+                        IsVirtual = originCollection.IsVirtual,
-+                        LevelGroup = originCollection.LevelGroup
-                     };
-                     _masterSortedCollections[i] = new SongCollection(originCollection.Name, sortedMaster)
-                     {
+-                    };
+-                    _masterSortedCollections[i] = new SongCollection(originCollection.Name, sortedMaster)
+-                    {
 -                        Id = originCollection.Id
-+                        Id = originCollection.Id,
-+                        Type = originCollection.Type,
-+                        DanInfo = originCollection.DanInfo,
-+                        IsVirtual = originCollection.IsVirtual,
-+                        LevelGroup = originCollection.LevelGroup
-                     };
-                     _reMasterSortedCollections[i] = new SongCollection(originCollection.Name, sortedReMaster)
-                     {
+-                    };
+-                    _reMasterSortedCollections[i] = new SongCollection(originCollection.Name, sortedReMaster)
+-                    {
 -                        Id = originCollection.Id
-+                        Id = originCollection.Id,
-+                        Type = originCollection.Type,
-+                        DanInfo = originCollection.DanInfo,
-+                        IsVirtual = originCollection.IsVirtual,
-+                        LevelGroup = originCollection.LevelGroup
-                     };
-                     _utageSortedCollections[i] = new SongCollection(originCollection.Name, sortedUTAGE)
-                     {
+-                    };
+-                    _utageSortedCollections[i] = new SongCollection(originCollection.Name, sortedUTAGE)
+-                    {
 -                        Id = originCollection.Id
-+                        Id = originCollection.Id,
-+                        Type = originCollection.Type,
-+                        DanInfo = originCollection.DanInfo,
-+                        IsVirtual = originCollection.IsVirtual,
-+                        LevelGroup = originCollection.LevelGroup
-                     };
-                 });
+-                    };
+-                });
++                Parallel.For(0, newCollections.Length, BuildRankedViews);
              }
+             else
+             {
+@@ -536,6 +479,48 @@
+                 _utageSortedCollections = newCollections;
+             }
+         }
++        /// <summary>Creates the seven rank views for one filtered collection on initialization or a favorite edit.</summary>
++        /// <param name="index">The collection slot shared by the difficulty views.</param>
++        private void BuildRankedViews(int index)
++        {
++            var origin = _collections[index];
++            if (origin.Type == ChartStorageType.Recommend)
++            {
++                // Preserve the recommendation order and the endpoint that receives impressions.
++                _easySortedCollections[index] = _basicSortedCollections[index] = _advanceSortedCollections[index] =
++                    _expertSortedCollections[index] = _masterSortedCollections[index] = _reMasterSortedCollections[index] =
++                    _utageSortedCollections[index] = origin;
++                return;
++            }
++
++            var entries = origin.ToArray().Select(song => (Song: song, Scores: ScoreManager.GetSongScores(song))).ToArray();
++            var classic = MajEnv.UserSettings.Judge.Mode == Settings.JudgeModeOption.Classic;
++            SongCollection Rank(Func<SongScores, MaiScore> scoreForLevel)
++            {
++                var songs = entries.OrderByDescending(entry =>
++                {
++                    var accuracy = scoreForLevel(entry.Scores).Acc;
++                    return classic ? accuracy.Classic : accuracy.DX;
++                }).Select(entry => entry.Song).ToArray();
++                return new SongCollection(origin.Name, songs)
++                {
++                    Id = origin.Id,
++                    Type = origin.Type,
++                    DanInfo = origin.DanInfo,
++                    IsVirtual = origin.IsVirtual,
++                    LevelGroup = origin.LevelGroup
++                };
++            }
++
++            _easySortedCollections[index] = Rank(scores => scores.Easy);
++            _basicSortedCollections[index] = Rank(scores => scores.Basic);
++            _advanceSortedCollections[index] = Rank(scores => scores.Advance);
++            _expertSortedCollections[index] = Rank(scores => scores.Expert);
++            _masterSortedCollections[index] = Rank(scores => scores.Master);
++            _reMasterSortedCollections[index] = Rank(scores => scores.ReMaster);
++            _utageSortedCollections[index] = Rank(scores => scores.UTAGE);
++        }
++
+         /// <summary>Restores the visible selection while retaining saved identities when their content is unavailable.</summary>
+         void RestoreContextFromConfiguration()
+         {
 diff --git a/Assets/Scripts/Scenes/List/CoverListManager.cs b/Assets/Scripts/Scenes/List/CoverListManager.cs
-index 31fecd9..a02bf6a 100644
 --- a/Assets/Scripts/Scenes/List/CoverListManager.cs
 +++ b/Assets/Scripts/Scenes/List/CoverListManager.cs
-@@ -19,6 +19,13 @@ namespace MajdataPlay.Scenes.List
+@@ -19,6 +19,13 @@
      public class CoverListManager : MonoBehaviour
      {
          public ISongDetail? SelectedSong { get; private set; } = null;
@@ -6356,7 +6297,7 @@ index 31fecd9..a02bf6a 100644
          [SerializeField]
          [FormerlySerializedAs("centerCoverDisplayer")]
          CenterCoverDisplayer _centerCoverDisplayer;
-@@ -45,6 +52,7 @@ namespace MajdataPlay.Scenes.List
+@@ -45,6 +52,7 @@
  
          [SerializeField, ReadOnlyField]
          int _selectedDifficulty = 0;
@@ -6364,14 +6305,15 @@ index 31fecd9..a02bf6a 100644
  
          [SerializeField, ReadOnlyField]
          int _songCount = 0;
-@@ -158,24 +166,58 @@ namespace MajdataPlay.Scenes.List
+@@ -158,35 +166,79 @@
  
          /// <summary>Updates the difficulty decoration on each bound cover without replacing its renderer or artwork.</summary>
          /// <param name="difficulty">The selected chart difficulty shared by the visible cover row.</param>
 -        internal void SetDifficulty(int difficulty)
-+        internal void SetDifficulty(int difficulty, bool allowUnmatched = false)
-         {
+-        {
 -            if (_selectedDifficulty == difficulty)
++        internal void SetDifficulty(int difficulty, bool allowUnmatched = false)
++        {
 +            if (_selectedDifficulty == difficulty && !allowUnmatched)
              {
                  return;
@@ -6385,11 +6327,16 @@ index 31fecd9..a02bf6a 100644
                  if (displayer != null)
                  {
 -                    displayer.SetDifficulty(difficulty);
+-                }
+-            }
+-        }
+-
+-        internal void SetCollection(SongCollection collection, bool keepCursor)
 +                    displayer.SetDifficulty(GetDisplayDifficulty(bindings[index].SongDetail));
-                 }
-             }
-         }
- 
++                }
++            }
++        }
++
 +        /// <summary>Uses the preferred difficulty when it matches, otherwise selects a chart at the filtered level.</summary>
 +        /// <param name="song">The song being rendered or launched.</param>
 +        /// <returns>The index of the matching chart, or the preferred difficulty when no level filter applies.</returns>
@@ -6423,12 +6370,26 @@ index 31fecd9..a02bf6a 100644
 +            return _selectedDifficulty;
 +        }
 +
-         internal void SetCollection(SongCollection collection, bool keepCursor)
++        /// <summary>Binds the collection and optionally restores the selection after a membership edit.</summary>
++        /// <param name="collection">The filtered view to display.</param>
++        /// <param name="keepCursor">Select the previous song by hash when changing difficulty.</param>
++        /// <param name="refreshVisible">Rebind a mutated view at the same slot, falling back to its new last item.</param>
++        /// <exception cref="ArgumentNullException">The collection was null.</exception>
++        internal void SetCollection(SongCollection collection, bool keepCursor, bool refreshVisible = false)
          {
              if(collection is null)
-@@ -187,6 +229,10 @@ namespace MajdataPlay.Scenes.List
-                 return;
+             {
+                 throw new ArgumentNullException(nameof(collection));
              }
+-            if(collection == _currentCollection)
+-            {
+-                return;
+-            }
++            if (collection == _currentCollection && !refreshVisible)
++            {
++                return;
++            }
++            var previousSlot = _listDesiredPos;
              var oldSelectedHash = SelectedSong?.Hash ?? string.Empty;
 +            if (!keepCursor)
 +            {
@@ -6437,7 +6398,21 @@ index 31fecd9..a02bf6a 100644
              _currentCollection = collection;
              Clear();
              if (!collection.IsEmpty)
-@@ -303,6 +349,10 @@ namespace MajdataPlay.Scenes.List
+@@ -215,7 +267,12 @@
+                     _songCoverBindings.Add(coverBinding);
+                     _songThumbnailBindings.Add(thumbnailBinding);
+                 }
+-                if (keepCursor && !string.IsNullOrEmpty(oldSelectedHash))
++                if (refreshVisible)
++                {
++                    collection.Index = Math.Min(previousSlot, _songCount - 1);
++                    SlideListTo(collection.Index, true, true, 0);
++                }
++                else if (keepCursor && !string.IsNullOrEmpty(oldSelectedHash))
+                 {
+                     SetCursorInternal(oldSelectedHash, true, true);
+                 }
+@@ -303,6 +360,10 @@
              
              var shouldUpdateDisplayer = _listDesiredPos != oldDesiredPos || forceUpdate;
              SelectedSong = _songCoverBindings.AsSpan()[_listDesiredPos].SongDetail;
@@ -6448,7 +6423,7 @@ index 31fecd9..a02bf6a 100644
              _progressDisplayer.text = $"{_listDesiredPos + 1}/<size=70%>{_songCount}";
              UpdateListConfiguration();
              if (disableAnimation)
-@@ -401,6 +451,11 @@ namespace MajdataPlay.Scenes.List
+@@ -401,6 +462,11 @@
          }
          void UpdateSelectionDetails(int loadDelayMS)
          {
@@ -6460,7 +6435,7 @@ index 31fecd9..a02bf6a 100644
              _centerCoverDisplayer.SetSongDetail(SelectedSong!, loadDelayMS);
              _centerCoverDisplayer.SetSelectionDetailsVisible(true);
              // The scroll has settled; the dwell of a recommended song starts now
-@@ -458,7 +513,7 @@ namespace MajdataPlay.Scenes.List
+@@ -458,7 +524,7 @@
                  if (_idleSongCoverDisplayer.TryDequeue(out var displayer))
                  {
                      binding.Displayer = displayer;
@@ -6470,11 +6445,12 @@ index 31fecd9..a02bf6a 100644
                      displayer.SetActive(true);
                  }
 diff --git a/Assets/Scripts/Scenes/List/ListManager.cs b/Assets/Scripts/Scenes/List/ListManager.cs
-index 67c286a..91187e6 100644
 --- a/Assets/Scripts/Scenes/List/ListManager.cs
 +++ b/Assets/Scripts/Scenes/List/ListManager.cs
-@@ -2,8 +2,10 @@ using Cysharp.Threading.Tasks;
+@@ -1,9 +1,12 @@
+ using Cysharp.Threading.Tasks;
  using LitMotion;
++using MajdataPlay.Behaviours.UI;
  using MajdataPlay.Buffers;
  using MajdataPlay.Diagnostics;
 +using MajdataPlay.Import;
@@ -6484,7 +6460,15 @@ index 67c286a..91187e6 100644
  using MajdataPlay.Scenes.Game;
  using MajdataPlay.Settings.Runtime;
  using MajdataPlay.Settings.Sync;
-@@ -37,6 +39,8 @@ namespace MajdataPlay.Scenes.List
+@@ -14,6 +17,7 @@
+ using System.Threading.Tasks;
+ using UnityEngine;
+ using UnityEngine.Serialization;
++using UnityEngine.UI;
+ #nullable enable
+ namespace MajdataPlay.Scenes.List
+ {
+@@ -37,6 +41,8 @@
          private bool _isExited = false;
  
          private bool _isOnlineEnabled = false;
@@ -6493,7 +6477,17 @@ index 67c286a..91187e6 100644
  
          private bool _isPlayedExplosion = false;
  
-@@ -87,6 +91,7 @@ namespace MajdataPlay.Scenes.List
+@@ -61,6 +67,9 @@
+         [SerializeField]
+         [FormerlySerializedAs("favoriteAdder")]
+         private FavoriteAdder _favoriteAdder;
++
++        /// <summary>The complete favorite button, including the white disc surrounding its icon.</summary>
++        private RectTransform _favoriteTarget = null!;
+ 
+         private const float AUTO_SLIDE_INTERVAL_SEC = 0.15f;
+         private const float AUTO_SLIDE_TRIGGER_TIME_SEC = 0.4f;
+@@ -87,6 +96,7 @@
          {
              Majdata<ListManager>.Instance = this;
              InputManager.TouchButtonRingEdge = 4.8f;
@@ -6501,26 +6495,89 @@ index 67c286a..91187e6 100644
              try
              {
                  // One linear pass. Removing by indices collected out of order shifted every later index and
-@@ -111,6 +116,7 @@ namespace MajdataPlay.Scenes.List
+@@ -111,6 +121,8 @@
          {
              _coverListManager = Majdata<CoverListManager>.Instance!;
              _collectionListManager = Majdata<CollectionListManager>.Instance!;
 +            _lanPanel = LanRoomPanel.ForList(this, () => (_coverListManager.SelectedSong, _coverListManager.SelectedDifficulty));
++            InitializeFavoriteButton();
              InitializeCoverListAsync().Forget();
              var selectsfx = MajInstances.AudioManager.GetSFX("bgm_select.mp3");
              if (!selectsfx.IsPlaying)
-@@ -160,6 +166,7 @@ namespace MajdataPlay.Scenes.List
+@@ -120,6 +132,50 @@
+                 MajInstances.AudioManager.PlaySFX(list[UnityEngine.Random.Range(0, list.Length)]);
+             }
+             DisplayUserInfo();
++        }
++
++        /// <summary>Lets uGUI dispatch one click on release while keeping physical B2 holds available.</summary>
++        private void InitializeFavoriteButton()
++        {
++            var animation = _favoriteAdder.GetComponentInParent<ButtonAnimation>(true);
++            _favoriteTarget = (RectTransform)(animation != null ? animation.transform : _favoriteAdder.transform);
++            var canvas = _favoriteTarget.GetComponentInParent<Canvas>(true);
++            if (canvas.renderMode == RenderMode.WorldSpace && canvas.worldCamera == null)
++            {
++                canvas.worldCamera = SceneSwitcher.MainCamera;
++            }
++            if (!canvas.TryGetComponent<GraphicRaycaster>(out _))
++            {
++                canvas.gameObject.AddComponent<GraphicRaycaster>();
++            }
++            var button = _favoriteTarget.gameObject.AddComponent<Button>();
++            button.navigation = new Navigation { mode = Navigation.Mode.None };
++            button.targetGraphic = _favoriteAdder.GetComponent<Image>();
++            button.onClick.AddListener(OnFavoriteClick);
++            _favoriteAdder.Changed += _collectionListManager.RefreshFavorites;
++            ScreenTouchMapper.MenuCapturesPointer = CapturesFavoritePointer;
++        }
++
++        /// <summary>Excludes the visible heart from virtual B1/B2 and quick-slide detection.</summary>
++        /// <param name="point">The contact position in screen pixels.</param>
++        /// <param name="camera">The camera projecting the song list.</param>
++        /// <returns>True when the favorite control owns this contact.</returns>
++        private bool CapturesFavoritePointer(Vector2 point, Camera camera)
++        {
++            return _favoriteTarget.gameObject.activeInHierarchy &&
++                   RectTransformUtility.RectangleContainsScreenPoint(_favoriteTarget, point, camera);
++        }
++
++        /// <summary>Accepts a tap only for a visible, settled song outside the multiplayer dialog.</summary>
++        private void OnFavoriteClick()
++        {
++            if (!_isInited || _isExited || _lanPanel?.IsOpen == true ||
++                !_favoriteAdder.isActiveAndEnabled || _coverListManager.SelectedSong is null)
++            {
++                return;
++            }
++            _inactiveTimeSec = 0;
++            _favoriteAdder.FavoratePressed();
+         }
+ 
+         private void DisplayUserInfo()
+@@ -160,6 +216,15 @@
              _cts.Cancel();
  
              InputManager.TouchButtonRingEdge = 5.4f;
 +            ScreenTouchMapper.EnableListCharacterTouch = false;
++            if (ScreenTouchMapper.MenuCapturesPointer == CapturesFavoritePointer)
++            {
++                ScreenTouchMapper.MenuCapturesPointer = null;
++            }
++            if (_favoriteAdder != null && _collectionListManager != null)
++            {
++                _favoriteAdder.Changed -= _collectionListManager.RefreshFavorites;
++            }
              InputManager.UnbindAnyArea(OnAnyInput);
              Majdata<ListManager>.Free();
              MajEnv.SharedHttpClient.CancelPendingRequests();
-@@ -170,6 +177,19 @@ namespace MajdataPlay.Scenes.List
-             {
-                 return;
-             }
+@@ -167,6 +232,19 @@
+         private void Update()
+         {
+             if (_isExited || !_isInited)
++            {
++                return;
++            }
 +            if (LanRoomSession.Instance?.TryStart(out var song, out var level, out var round) == true)
 +            {
 +                _cts.Cancel();
@@ -6531,13 +6588,10 @@ index 67c286a..91187e6 100644
 +                return;
 +            }
 +            if (_lanPanel?.IsOpen == true)
-+            {
-+                return;
-+            }
-             _recommendRefreshTimer += MajTimeline.UnscaledDeltaTime;
-             if (_recommendRefreshTimer >= RECOMMEND_REFRESH_CHECK_SEC)
              {
-@@ -349,6 +369,15 @@ namespace MajdataPlay.Scenes.List
+                 return;
+             }
+@@ -349,6 +427,15 @@
              _logoutTimer = a5State.IsPressed ? _logoutTimer + MajTimeline.DeltaTime : 0f;
              _refreshTimer = p1State.IsPressed ? _refreshTimer + MajTimeline.DeltaTime : 0f;
  
@@ -6553,7 +6607,7 @@ index 67c286a..91187e6 100644
              if (a4State.ReleaseCompletedThisFrame)
              {
                  if (a4State.ReleaseHeldDuration > 1f && _coverListManager.SelectedSong is not null)
-@@ -444,13 +473,13 @@ namespace MajdataPlay.Scenes.List
+@@ -444,13 +531,13 @@
              {
                  _collectionListManager.SlideDifficulty(-1);
                  var list = new string[] { "easy.wav", "basic.wav", "advanced.wav", "expert.wav", "master.wav", "remaster.wav", "original.wav" };
@@ -6569,7 +6623,7 @@ index 67c286a..91187e6 100644
              }
          }
          private void EnterGame()
-@@ -461,7 +490,7 @@ namespace MajdataPlay.Scenes.List
+@@ -461,7 +548,7 @@
              MajInstances.AudioManager.PlaySFX(list[UnityEngine.Random.Range(0, list.Length)]);
              var levels = new ChartLevel[]
              {
@@ -6578,7 +6632,7 @@ index 67c286a..91187e6 100644
              };
              var charts = new ISongDetail[]
              {
-@@ -481,7 +510,7 @@ namespace MajdataPlay.Scenes.List
+@@ -481,7 +568,7 @@
              _cts.Cancel();
              var levels = new ChartLevel[]
              {
@@ -6587,7 +6641,7 @@ index 67c286a..91187e6 100644
              };
              var charts = new ISongDetail[]
              {
-@@ -508,16 +537,32 @@ namespace MajdataPlay.Scenes.List
+@@ -508,16 +595,32 @@
              MajInstances.SceneSwitcher.SwitchScene("SortFind");
              _isExited = true;
          }
@@ -6623,7 +6677,7 @@ index 67c286a..91187e6 100644
          {
              var sceneSwitcher = MajInstances.SceneSwitcher;
              await sceneSwitcher.FadeInAsync();
-@@ -535,11 +580,36 @@ namespace MajdataPlay.Scenes.List
+@@ -535,10 +638,35 @@
              {
                  MajInstances.SceneSwitcher.SetLoadingText(e);
              };
@@ -6642,7 +6696,7 @@ index 67c286a..91187e6 100644
              while (!localRefreshTask.IsCompleted)
              {
                  await UniTask.Yield();
-             }
++            }
 +            if (localOnly)
 +            {
 +                if (!localRefreshTask.IsCompletedSuccessfully)
@@ -6656,10 +6710,9 @@ index 67c286a..91187e6 100644
 +                }
 +                sceneSwitcher.SwitchScene("List", false);
 +                return;
-+            }
+             }
              var onlineRefreshTask = SongStorage.RefreshOnline(progress);
              while (!onlineRefreshTask.IsCompleted)
-             {
 diff --git a/Assets/Scripts/Scenes/List/MajRadarDisplayer.cs b/Assets/Scripts/Scenes/List/MajRadarDisplayer.cs
 index 8e9efad..282bebb 100644
 --- a/Assets/Scripts/Scenes/List/MajRadarDisplayer.cs
@@ -6855,10 +6908,9 @@ index 996e4d4..af8de31 100644
          {
              if (!_isInited || !_isAllTaskFinished || _isExited || _isAdvancePending
 diff --git a/Assets/Scripts/Scenes/SortFind/SortFindManager.cs b/Assets/Scripts/Scenes/SortFind/SortFindManager.cs
-index 8be25c1..709dff7 100644
 --- a/Assets/Scripts/Scenes/SortFind/SortFindManager.cs
 +++ b/Assets/Scripts/Scenes/SortFind/SortFindManager.cs
-@@ -1,8 +1,13 @@
+@@ -1,8 +1,14 @@
 +using MajdataPlay.Collections;
  using MajdataPlay.Editor;
  using MajdataPlay.IO;
@@ -6867,12 +6919,13 @@ index 8be25c1..709dff7 100644
 +using System.Linq;
  using TMPro;
  using UnityEngine;
++using UnityEngine.EventSystems;
  using UnityEngine.Serialization;
 +using UnityEngine.UI;
  #nullable enable
  
  namespace MajdataPlay.Scenes.SortFind
-@@ -25,6 +30,23 @@ namespace MajdataPlay.Scenes.SortFind
+@@ -25,6 +31,23 @@
          [FormerlySerializedAs("ClearButton")]
          private GameObject _clearButton = null!;
  
@@ -6884,8 +6937,8 @@ index 8be25c1..709dff7 100644
 +        private bool _groupByLevel;
 +        private int _levelPage;
 +
-+        /// <summary>Retains the pointer handler to restore when the search scene closes.</summary>
-+        private Func<Vector2, bool>? _previousPointerCapture;
++        /// <summary>Covers both filter buttons and their narrow gap above the sort arrows.</summary>
++        private RectTransform _filterRow = null!;
 +
 +        /// <summary>Stores the available level labels, with the empty all-levels option first.</summary>
 +        private string[] _levelChoices = Array.Empty<string>();
@@ -6896,20 +6949,24 @@ index 8be25c1..709dff7 100644
          /// <summary>Retains the pending sort choice until confirmation.</summary>
          [SerializeField, ReadOnlyField]
          [FormerlySerializedAs("SortType")]
-@@ -70,7 +92,11 @@ namespace MajdataPlay.Scenes.SortFind
+@@ -70,7 +93,15 @@
              _searchBar.onSubmit.AddListener(OnSearchSubmitted);
              _selectIndex = (int)SongStorage.OrderBy.SortBy;
              SetActiveSort((SortType)_selectIndex);
 -            Focus(_searchBar);
 +            InitializeLevelSelector();
-+            if (!Application.isMobilePlatform)
++            if (Application.isMobilePlatform)
++            {
++                ConfigureMobileFilters();
++            }
++            else
 +            {
 +                Focus(_searchBar);
 +            }
          }
  
          private void Update()
-@@ -82,9 +108,18 @@ namespace MajdataPlay.Scenes.SortFind
+@@ -82,7 +113,16 @@
              if (InputManager.IsButtonClickCompletedInThisFrame(ButtonZone.A5) ||
                  InputManager.IsSensorClickCompletedInThisFrame(SensorArea.A5))
              {
@@ -6919,30 +6976,28 @@ index 8be25c1..709dff7 100644
 +                    return;
 +                }
                  Exit(false);
-                 return;
-             }
-+            if (_levelMenu.gameObject.activeSelf)
-+            {
 +                return;
 +            }
++            if (_levelMenu.gameObject.activeSelf)
++            {
+                 return;
+             }
              if (InputManager.IsButtonClickCompletedInThisFrame(ButtonZone.A4) ||
-                 InputManager.IsSensorClickCompletedInThisFrame(SensorArea.A4))
-             {
-@@ -128,6 +163,10 @@ namespace MajdataPlay.Scenes.SortFind
+@@ -128,11 +168,230 @@
          private void OnDestroy()
          {
              InputManager.TouchButtonRingEdge = 5.4f;
-+            if (ScreenTouchMapper.OverlayCapturesPointer == CapturesLevelPointer)
++            if (ScreenTouchMapper.MenuCapturesPointer == CapturesLevelPointer)
 +            {
-+                ScreenTouchMapper.OverlayCapturesPointer = _previousPointerCapture;
++                ScreenTouchMapper.MenuCapturesPointer = null;
 +            }
              if (_searchBar != null)
              {
                  _searchBar.onValueChanged.RemoveListener(OnKeywordChanged);
-@@ -135,6 +174,159 @@ namespace MajdataPlay.Scenes.SortFind
+                 _searchBar.onSubmit.RemoveListener(OnSearchSubmitted);
              }
-         }
- 
++        }
++
 +        /// <summary>Builds a compact level selector between the keyword field and sort controls.</summary>
 +        private void InitializeLevelSelector()
 +        {
@@ -6974,12 +7029,13 @@ index 8be25c1..709dff7 100644
 +            _levelIndex = Array.IndexOf(_levelChoices, saved);
 +            var parent = (RectTransform)_slotText.rectTransform.parent;
 +            _groupByLevel = SongStorage.OrderBy.GroupByLevel;
-+            _groupButton = CreateButton(parent, "Grouping", string.Empty, new Vector2(-133, -87), new Vector2(244, 56), () =>
++            _filterRow = CreateRect(parent, "Filters", new Vector2(0, -87), new Vector2(510, 56));
++            _groupButton = CreateButton(_filterRow, "Grouping", string.Empty, new Vector2(-133, 0), new Vector2(244, 56), () =>
 +            {
 +                _groupByLevel = !_groupByLevel;
 +                ShowLevelSelection();
 +            });
-+            _levelButton = CreateButton(parent, "Exact level", string.Empty, new Vector2(133, -87), new Vector2(244, 56), OpenLevelMenu);
++            _levelButton = CreateButton(_filterRow, "Exact level", string.Empty, new Vector2(133, 0), new Vector2(244, 56), OpenLevelMenu);
 +            _levelMenu = CreateRect(parent, "Level menu overlay", Vector2.zero, Vector2.zero);
 +            _levelMenu.anchorMin = Vector2.zero;
 +            _levelMenu.anchorMax = Vector2.one;
@@ -7004,8 +7060,7 @@ index 8be25c1..709dff7 100644
 +            _pageLabel = CreateLabel(card, string.Empty, new Vector2(-137, -163), new Vector2(80, 52), 24);
 +            CreateButton(card, "Close", "MAJTEXT_SORTFIND_CloseLevelMenu".i18n(), new Vector2(165, -163), new Vector2(155, 54), CloseLevelMenu);
 +            CloseLevelMenu();
-+            _previousPointerCapture = ScreenTouchMapper.OverlayCapturesPointer;
-+            ScreenTouchMapper.OverlayCapturesPointer = CapturesLevelPointer;
++            ScreenTouchMapper.MenuCapturesPointer = CapturesLevelPointer;
 +            ShowLevelSelection();
 +        }
 +
@@ -7050,12 +7105,74 @@ index 8be25c1..709dff7 100644
 +            return label;
 +        }
 +
-+        private bool CapturesLevelPointer(Vector2 point)
++        /// <summary>Keeps world-space filter taps from focusing the keyword field through the C sensor.</summary>
++        /// <param name="point">The pointer position in screen pixels.</param>
++        /// <param name="camera">The camera rendering the main display.</param>
++        /// <returns>True while the level picker is open or the pointer is on the filter row.</returns>
++        private bool CapturesLevelPointer(Vector2 point, Camera camera)
 +        {
 +            return _levelMenu.gameObject.activeSelf ||
-+                   RectTransformUtility.RectangleContainsScreenPoint((RectTransform)_groupButton.transform, point) ||
-+                   RectTransformUtility.RectangleContainsScreenPoint((RectTransform)_levelButton.transform, point) ||
-+                   _previousPointerCapture?.Invoke(point) == true;
++                   RectTransformUtility.RectangleContainsScreenPoint(_filterRow, point, camera);
++        }
++
++        /// <summary>Keeps the Android keyboard from splitting one filter press into two touches.</summary>
++        private void ConfigureMobileFilters()
++        {
++            var events = EventSystem.current;
++            if (events != null && events.firstSelectedGameObject == _searchBar.gameObject)
++            {
++                events.firstSelectedGameObject = null;
++            }
++
++            // uGUI deselects an input field on pointer-down, before calling the button. On Android
++            // hiding the IME at that point can end and restart the contact over the newly opened menu.
++            // Keep the same selection handler for the field and its two filters until a real click.
++            var field = (RectTransform)_searchBar.transform;
++            foreach (var button in new[] { _groupButton, _levelButton })
++            {
++                var rect = (RectTransform)button.transform;
++                var position = _filterRow.anchoredPosition + rect.anchoredPosition - field.anchoredPosition;
++                var surface = CreateRect(field, button.name + " touch", position, rect.sizeDelta);
++                surface.gameObject.AddComponent<Image>().color = Color.clear;
++                surface.gameObject.AddComponent<FilterTouch>().Target = button;
++                button.image.raycastTarget = false;
++            }
++        }
++
++        /// <summary>Forwards filter clicks without taking selection from the parent keyword field on press.</summary>
++        private sealed class FilterTouch : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerClickHandler, IDragHandler
++        {
++            /// <summary>The visible, non-navigable button that provides feedback and handles the click.</summary>
++            internal Button Target = null!;
++
++            /// <inheritdoc/>
++            public void OnPointerDown(PointerEventData eventData)
++            {
++                Target.OnPointerDown(eventData);
++            }
++
++            /// <inheritdoc/>
++            public void OnPointerUp(PointerEventData eventData)
++            {
++                Target.OnPointerUp(eventData);
++            }
++
++            /// <inheritdoc/>
++            public void OnPointerClick(PointerEventData eventData)
++            {
++                if (eventData.button == PointerEventData.InputButton.Left)
++                {
++                    EventSystem.current.SetSelectedGameObject(null, eventData);
++                    Target.OnPointerClick(eventData);
++                }
++            }
++
++            /// <summary>Consumes drags so the parent field cannot select or move the keyword text.</summary>
++            /// <param name="eventData">The ongoing filter gesture.</param>
++            public void OnDrag(PointerEventData eventData)
++            {
++                // Let uGUI discard the click if release lands outside the original filter.
++            }
 +        }
 +
 +        private void OpenLevelMenu()
@@ -7094,12 +7211,10 @@ index 8be25c1..709dff7 100644
 +            var level = _levelChoices[_levelIndex];
 +            _levelButton.GetComponentInChildren<TextMeshProUGUI>().text = level.Length == 0 ? "MAJTEXT_SORTFIND_AllLevels".i18n() :
 +                "MAJTEXT_SORTFIND_LevelFilter".i18n(level);
-+        }
-+
+         }
+ 
          /// <summary>Updates the authored clear affordance when the pending keyword changes.</summary>
-         /// <param name="keyword">The text currently shown by the input field.</param>
-         private void OnKeywordChanged(string keyword)
-@@ -146,7 +338,10 @@ namespace MajdataPlay.Scenes.SortFind
+@@ -146,7 +405,10 @@
          /// <param name="keyword">The text submitted by the input field; the live field remains the authoritative edit.</param>
          private void OnSearchSubmitted(string keyword)
          {
@@ -7111,7 +7226,7 @@ index 8be25c1..709dff7 100644
          }
  
          /// <summary>Focuses an existing input field only at initialization or after an explicit focus gesture.</summary>
-@@ -189,6 +384,8 @@ namespace MajdataPlay.Scenes.SortFind
+@@ -189,6 +451,8 @@
              {
                  var orderBy = SongStorage.OrderBy;
                  orderBy.Keyword = _searchBar.text;
@@ -7631,10 +7746,9 @@ index e72d7c7..3104f43 100644
              Assert.That(sample.CurrentSec, Is.EqualTo(0).Within(1e-9), "chart zero is the start of the music");
  
 diff --git a/Assets/Tests/EditMode/Game/IO/ScreenTouchMapperTests.cs b/Assets/Tests/EditMode/Game/IO/ScreenTouchMapperTests.cs
-index 54faec0..b28cba0 100644
 --- a/Assets/Tests/EditMode/Game/IO/ScreenTouchMapperTests.cs
 +++ b/Assets/Tests/EditMode/Game/IO/ScreenTouchMapperTests.cs
-@@ -140,6 +140,56 @@ namespace MajdataPlay.Tests.Game.IO
+@@ -140,6 +140,56 @@
              Assert.That(result.Sensors, Is.All.False);
          }
  
@@ -7691,6 +7805,56 @@ index 54faec0..b28cba0 100644
          /// <summary>Checks that the outer ring maps to the outer sensors when it is used as a sensor ring.</summary>
          [Test]
          public void PositionToSensorState_OuterRingAsSensor_ReportsOuterSensors()
+@@ -217,6 +267,49 @@
+             Assert.That(changed, Is.EqualTo((ushort)(before + 1)));
+             Assert.That(PrivateMember.GetStaticField<float>(typeof(ScreenTouchMapper), "_lastMainScreenOffset"), Is.EqualTo(1f));
+             Assert.That(ScreenTouchMapper.FingerRadius, Is.EqualTo(_settings.UserSettings.Touch.TouchSimulationRadius));
++        }
++
++        /// <summary>Menu drags stay captured per contact through release, without swallowing other fingers or reused IDs.</summary>
++        [Test]
++        public void PointerState_MenuDragCannotPressCabinetSensors()
++        {
++            var previous = ScreenTouchMapper.MenuCapturesPointer;
++            try
++            {
++                var state = new PointerInputState();
++                var menu = ScreenPoint(0, 0);
++                var sensor = ScreenPoint(-1.5f, 2f);
++                ScreenTouchMapper.MenuCapturesPointer = (point, camera) => camera == _camera && point == (Vector2)menu;
++                state.BeginFrame();
++                state.AddPointer(1, menu, 0f, false, _camera);
++                state.AddPointer(2, sensor, 0f, true, _camera);
++                state.EndFrame();
++                Assert.That(state.SensorClickedCount[WrittenSensor], Is.EqualTo(1));
++
++                state.BeginFrame();
++                state.AddPointer(1, sensor, 0f, true, _camera);
++                state.EndFrame();
++                Assert.That(state.IsSensorCurrentlyOn(WrittenSensor), Is.False);
++
++                state.BeginFrame();
++                state.AddPointer(1, sensor, 0f, true, _camera);
++                state.EndFrame();
++                Assert.That(state.SensorClickedCount[WrittenSensor], Is.EqualTo(1));
++
++                state.BeginFrame();
++                state.AddPointer(1, menu, 0f, false, _camera);
++                state.EndFrame();
++                state.BeginFrame();
++                state.EndFrame();
++                state.BeginFrame();
++                state.AddPointer(1, sensor, 0f, false, _camera);
++                state.EndFrame();
++                Assert.That(state.SensorClickedCount[WrittenSensor], Is.EqualTo(1));
++            }
++            finally
++            {
++                ScreenTouchMapper.MenuCapturesPointer = previous;
++            }
+         }
+ 
+         /// <summary>Checks that a pointer is clicked once, held, and removed after it disappears.</summary>
 diff --git a/Assets/Tests/EditMode/Game/Misc/Base/MajEnvTests.cs b/Assets/Tests/EditMode/Game/Misc/Base/MajEnvTests.cs
 index 305f34c..0c9a0b8 100644
 --- a/Assets/Tests/EditMode/Game/Misc/Base/MajEnvTests.cs
@@ -8123,10 +8287,9 @@ index 60d8178..5738059 100644
              for (var frame = 1; frame <= 15; frame++)
              {
 diff --git a/Assets/Tests/PlayMode/Game/Scenes/ListScene/CollectionListManagerTests.cs b/Assets/Tests/PlayMode/Game/Scenes/ListScene/CollectionListManagerTests.cs
-index c7278ef..512c0ca 100644
 --- a/Assets/Tests/PlayMode/Game/Scenes/ListScene/CollectionListManagerTests.cs
 +++ b/Assets/Tests/PlayMode/Game/Scenes/ListScene/CollectionListManagerTests.cs
-@@ -205,6 +205,32 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
+@@ -205,6 +205,32 @@
              Assert.That(MajEnv.RuntimeConfig.List.SelectedDiff, Is.EqualTo(ChartLevel.Easy));
          }
  
@@ -8159,8 +8322,66 @@ index c7278ef..512c0ca 100644
          /// <summary>Checks the collection icon of each collection type.</summary>
          /// <returns>The test coroutine.</returns>
          [UnityTest]
+@@ -271,6 +297,58 @@
+             Assert.That(_collections.SelectedCollection, Is.InstanceOf<OnlineSongCollection>());
+             Assert.That(((OnlineSongCollection)_collections.SelectedCollection).Source, Is.SameAs(endpoint));
+             Assert.That(_collections.SelectedCollection.Id, Is.EqualTo(online.Id));
++        }
++
++        /// <summary>Deleting in rank order rebinds the adjacent song and updates all seven difficulty lists.</summary>
++        /// <returns>The navigation sequence.</returns>
++        [UnityTest]
++        public IEnumerator RankedFavorites_RemoveMiddleAndLast_RebindsTheNearestCover()
++        {
++            var songs = CreateSongs("ranked-favorite", 3);
++            var favorites = new MyFavoriteSongCollection();
++            foreach (var song in songs)
++            {
++                favorites.Add(song);
++            }
++            ScoreManager.GetScore(songs[0], ChartLevel.Easy).Acc = new Accurate { DX = 90 };
++            ScoreManager.GetScore(songs[1], ChartLevel.Easy).Acc = new Accurate { DX = 100 };
++            ScoreManager.GetScore(songs[2], ChartLevel.Easy).Acc = new Accurate { DX = 95 };
++            MajEnv.RuntimeConfig!.List.OrderBy.SortBy = SortType.ByRank;
++            yield return Ready(favorites);
++            _covers.SlideList(1, disableAnimation: true);
++            Assert.That(_covers.SelectedSong, Is.SameAs(songs[2]));
++            favorites.Remove(songs[2]);
++            _collections.RefreshFavorites();
++            Assert.That(_covers.SelectedSong, Is.SameAs(songs[0]));
++            Assert.That(_collections.SelectedCollection.Count, Is.EqualTo(2));
++            favorites.Remove(songs[0]);
++            _collections.RefreshFavorites();
++            Assert.That(_covers.SelectedSong, Is.SameAs(songs[1]));
++            _collections.SlideDifficulty(1);
++            Assert.That(_collections.SelectedCollection.Count, Is.EqualTo(1));
++            Assert.That(_covers.SelectedSong, Is.SameAs(songs[1]));
++        }
++
++        /// <summary>A filtered-out favorite remains marked, and changing membership respects the active level.</summary>
++        /// <returns>The filtered mutation sequence.</returns>
++        [UnityTest]
++        public IEnumerator Favorites_KeepMembershipIndependentOfLevelFilter()
++        {
++            var song = new FakeSongDetail("hidden-fav", "Hidden", "10");
++            var match = new FakeSongDetail("visible-fav", "Visible", "14+");
++            var favorites = new MyFavoriteSongCollection();
++            var previous = PrivateMember.GetStaticField<MyFavoriteSongCollection>(typeof(SongStorage), "s_myFavorites");
++            PrivateMember.SetStaticField(typeof(SongStorage), "s_myFavorites", favorites);
++            AddCleanup(() => PrivateMember.SetStaticField(typeof(SongStorage), "s_myFavorites", previous));
++            MajEnv.RuntimeConfig!.List.OrderBy.LevelFilter = "14+";
++            yield return Ready(new SongCollection("All", new[] { song, match }), favorites);
++            favorites.Add(song);
++            favorites.Add(match);
++            _collections.RefreshFavorites();
++            Assert.That(SongStorage.IsInMyFavorites(song), Is.True);
++            _collections.SelectLibraryCollection(true);
++            Assert.That(_collections.SelectedCollection.Count, Is.EqualTo(1));
++            Assert.That(_covers.SelectedSong, Is.SameAs(match));
+         }
+ 
+         /// <summary>Checks that ranking order sorts each difficulty by the player's achievement in DX mode.</summary>
 diff --git a/Assets/Tests/PlayMode/Game/Scenes/SortFindScene/SortFindManagerTests.cs b/Assets/Tests/PlayMode/Game/Scenes/SortFindScene/SortFindManagerTests.cs
-index 59b8984..1269b7b 100644
 --- a/Assets/Tests/PlayMode/Game/Scenes/SortFindScene/SortFindManagerTests.cs
 +++ b/Assets/Tests/PlayMode/Game/Scenes/SortFindScene/SortFindManagerTests.cs
 @@ -1,5 +1,7 @@
@@ -8171,10 +8392,11 @@ index 59b8984..1269b7b 100644
  using MajdataPlay.IO;
  using MajdataPlay.Scenes.SortFind;
  using MajdataPlay.Tests.Game.Scenes.PlayMode.Support;
-@@ -67,6 +69,35 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SortFindScene
+@@ -66,6 +68,123 @@
+ 
          /// <summary>Gets the selected sort type.</summary>
          private SortType Selected => PrivateMember.GetField<SortType>(_manager, "_sortType");
- 
++
 +        /// <summary>Checks that the level buttons enumerate real levels and save only on confirmation.</summary>
 +        /// <returns>The test coroutine.</returns>
 +        [UnityTest]
@@ -8204,9 +8426,96 @@ index 59b8984..1269b7b 100644
 +            Assert.That(SongStorage.OrderBy.GroupByLevel, Is.True);
 +        }
 +
++        /// <summary>Tests both inner edges in a shifted world canvas, with button actions deferred until release.</summary>
++        /// <returns>The simulated pointer sequence.</returns>
++        [UnityTest]
++        public IEnumerator FilterRow_OwnsInnerEdgesWithoutOpeningThePickerOnPress()
++        {
++            var canvas = _search.GetComponentInParent<Canvas>();
++            var camera = Objects.Add<Camera>("Menu camera");
++            camera.orthographic = true;
++            camera.orthographicSize = 6f;
++            camera.transform.position = new Vector3(-1f, 0.5f, -10f);
++            canvas.renderMode = RenderMode.WorldSpace;
++            canvas.worldCamera = camera;
++            canvas.transform.localScale = Vector3.one * 0.01f;
++            var events = EventSystem.current != null ? EventSystem.current : Objects.Add<EventSystem>("Menu events");
++            yield return StartManager();
++            Canvas.ForceUpdateCanvases();
++            var group = PrivateMember.GetField<Button>(_manager, "_groupButton");
++            var level = PrivateMember.GetField<Button>(_manager, "_levelButton");
++            var menu = PrivateMember.GetField<RectTransform>(_manager, "_levelMenu");
++            var capture = ScreenTouchMapper.MenuCapturesPointer!;
++            Assert.That(capture(camera.WorldToScreenPoint(_slot.transform.position), camera), Is.False);
++            foreach (var button in new[] { group, level })
++            {
++                var offset = button == group ? 90f : -90f;
++                var point = camera.WorldToScreenPoint(button.transform.TransformPoint(offset, 0, 0));
++                Assert.That(capture(point, camera), Is.True);
++                var pointer = new PointerEventData(events) { position = point, button = PointerEventData.InputButton.Left };
++                ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerDownHandler);
++                yield return null;
++                Assert.That(PrivateMember.GetField<bool>(_manager, "_groupByLevel"), Is.EqualTo(button == level));
++                Assert.That(menu.gameObject.activeSelf, Is.False);
++                ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerUpHandler);
++                ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerClickHandler);
++                Assert.That(PrivateMember.GetField<bool>(_manager, "_groupByLevel"), Is.True);
++                Assert.That(menu.gameObject.activeSelf, Is.EqualTo(button == level));
++            }
++            Assert.That(capture(Vector2.zero, camera), Is.True);
++            Object.DestroyImmediate(_manager.gameObject);
++            Assert.That(ScreenTouchMapper.MenuCapturesPointer, Is.Null);
++        }
++
++        /// <summary>Checks that both mobile hit areas keep the keyboard selected until a click completes.</summary>
++        /// <returns>The simulated focus, drag cancellation and release sequence.</returns>
++        [UnityTest]
++        public IEnumerator MobileFilters_PreserveKeyboardOnPressAndDeselectOnceOnClick()
++        {
++            var events = EventSystem.current != null ? EventSystem.current : Objects.Add<EventSystem>("Mobile events");
++            events.firstSelectedGameObject = _search.gameObject;
++            yield return StartManager();
++            if (!Application.isMobilePlatform)
++            {
++                PrivateMember.Invoke(_manager, "ConfigureMobileFilters");
++            }
++            Assert.That(events.firstSelectedGameObject, Is.Null);
++            var group = PrivateMember.GetField<Button>(_manager, "_groupButton");
++            var level = PrivateMember.GetField<Button>(_manager, "_levelButton");
++            var menu = PrivateMember.GetField<RectTransform>(_manager, "_levelMenu");
++            foreach (var button in new[] { group, level })
++            {
++                var hit = (RectTransform)_search.transform.Find(button.name + " touch");
++                Assert.That(hit.GetComponent<Image>().raycastTarget, Is.True);
++                Assert.That(button.image.raycastTarget, Is.False);
++                Assert.That(Vector3.Distance(hit.position, button.transform.position), Is.LessThan(0.01f));
++                Assert.That(ExecuteEvents.GetEventHandler<ISelectHandler>(hit.gameObject), Is.SameAs(_search.gameObject));
++                Assert.That(ExecuteEvents.GetEventHandler<IDragHandler>(hit.gameObject), Is.SameAs(hit.gameObject));
++                var pointer = new PointerEventData(events) { button = PointerEventData.InputButton.Left };
++                events.SetSelectedGameObject(_search.gameObject);
++                var clicks = 0;
++                button.onClick.AddListener(() => clicks++);
++                ExecuteEvents.Execute(hit.gameObject, pointer, ExecuteEvents.pointerDownHandler);
++                ExecuteEvents.Execute(hit.gameObject, pointer, ExecuteEvents.dragHandler);
++                ExecuteEvents.Execute(hit.gameObject, pointer, ExecuteEvents.pointerUpHandler);
++                Assert.That(events.currentSelectedGameObject, Is.SameAs(_search.gameObject));
++                Assert.That(clicks, Is.Zero);
++
++                ExecuteEvents.Execute(hit.gameObject, pointer, ExecuteEvents.pointerDownHandler);
++                yield return null;
++                Assert.That(events.currentSelectedGameObject, Is.SameAs(_search.gameObject));
++                Assert.That(clicks, Is.Zero);
++                Assert.That(menu.gameObject.activeSelf, Is.False);
++                ExecuteEvents.Execute(hit.gameObject, pointer, ExecuteEvents.pointerUpHandler);
++                ExecuteEvents.Execute(hit.gameObject, pointer, ExecuteEvents.pointerClickHandler);
++                Assert.That(events.currentSelectedGameObject, Is.Null);
++                Assert.That(clicks, Is.EqualTo(1));
++                Assert.That(menu.gameObject.activeSelf, Is.EqualTo(button == level));
++            }
++        }
+ 
          /// <summary>Checks that Start shows the stored keyword and sort order.</summary>
          /// <returns>The test coroutine.</returns>
-         [UnityTest]
 diff --git a/ProjectSettings/ProjectSettings.asset b/ProjectSettings/ProjectSettings.asset
 index 3b5744e..cfd3064 100644
 --- a/ProjectSettings/ProjectSettings.asset
@@ -8222,3 +8531,248 @@ index 3b5744e..cfd3064 100644
    useOSAutorotation: 1
    use32BitDisplayBuffer: 1
    preserveFramebufferAlpha: 0
+diff --git a/Assets/Scripts/IO/Devices/General/PointerInputState.cs b/Assets/Scripts/IO/Devices/General/PointerInputState.cs
+--- a/Assets/Scripts/IO/Devices/General/PointerInputState.cs
++++ b/Assets/Scripts/IO/Devices/General/PointerInputState.cs
+@@ -20,6 +20,8 @@
+         readonly List<Click>?[] _sensorClicks = new List<Click>?[34];
+         readonly Dictionary<int, ulong> _positions = new(32);
+         readonly HashSet<int> _seenPointers = new();
++        /// <summary>Menu fingers stay out of the virtual cabinet until release, even after dragging off the control.</summary>
++        private readonly HashSet<int> _menuPointers = new();
+         readonly List<int> _removedPointers = new(32);
+ 
+         public ReadOnlySpan<int> ButtonClickedCount => _buttonClickedCount;
+@@ -87,6 +89,19 @@
+         public void AddPointer(int id, Vector3 position, float radius, bool ended, Camera camera, long pressTicks)
+         {
+             _seenPointers.Add(id);
++            if (_menuPointers.Contains(id) || ScreenTouchMapper.MenuCapturesPointer?.Invoke(position, camera) == true)
++            {
++                _positions.Remove(id);
++                if (ended)
++                {
++                    _menuPointers.Remove(id);
++                }
++                else
++                {
++                    _menuPointers.Add(id);
++                }
++                return;
++            }
+             _positions.TryGetValue(id, out var previous);
+             var current = 0UL;
+             var sensorOnly = (previous & (1UL << 63)) != 0;
+@@ -177,6 +192,11 @@
+ 
+         public void EndFrame()
+         {
++            if (_menuPointers.Count != 0)
++            {
++                // Mouse-up and lost contacts can disappear without a final touch sample.
++                _menuPointers.IntersectWith(_seenPointers);
++            }
+             _removedPointers.Clear();
+             foreach (var id in _positions.Keys)
+                 if (!_seenPointers.Contains(id)) _removedPointers.Add(id);
+diff --git a/Assets/Scripts/Scenes/List/FavoriteAdder.cs b/Assets/Scripts/Scenes/List/FavoriteAdder.cs
+--- a/Assets/Scripts/Scenes/List/FavoriteAdder.cs
++++ b/Assets/Scripts/Scenes/List/FavoriteAdder.cs
+@@ -1,17 +1,27 @@
+ using MajdataPlay.Editor;
+-using System.Collections;
+-using System.Collections.Generic;
++using System;
+ using UnityEngine;
+ using UnityEngine.UI;
+ 
++#nullable enable
+ namespace MajdataPlay.Scenes.List
+ {
+     public class FavoriteAdder : MonoBehaviour
+     {
+-        Image _image;
+-        ISongDetail _song;
+-        public Sprite HeartAdd;
+-        public Sprite HeartRemove;
++        /// <summary>The icon for the settled song.</summary>
++        private Image _image = null!;
++
++        /// <summary>The song attached to this control, or null while hidden.</summary>
++        private ISongDetail? _song;
++
++        /// <summary>The empty heart shown for a song that can be added.</summary>
++        public Sprite HeartAdd = null!;
++
++        /// <summary>The filled heart shown for a song that can be removed.</summary>
++        public Sprite HeartRemove = null!;
++
++        /// <summary>Notifies the song list after either a button click or a cabinet hold changes membership.</summary>
++        internal event Action? Changed;
+ 
+         [field: SerializeField, ReadOnlyField]
+         public bool State { get; private set; }
+@@ -28,11 +38,10 @@
+ 
+         public void SetSong(ISongDetail song)
+         {
+-            var isInFav = SongStorage.IsInMyFavorites(song);
+             _song = song;
++            _isInFav = SongStorage.IsInMyFavorites(song);
+             _image.enabled = true;
+-            _image.sprite = isInFav ? HeartRemove : HeartAdd;
+-            _isInFav = SongStorage.IsInMyFavorites(_song);
++            _image.sprite = _isInFav ? HeartRemove : HeartAdd;
+             State = false;
+             _pressTimer = 0f;
+         }
+@@ -40,15 +49,23 @@
+         public void Hide()
+         {
+             _song = null;
++            State = false;
++            _pressTimer = 0f;
+             _image.enabled = false;
+         }
+         public void SetState(bool state)
+         {
+             State = state;
+         }
++        /// <summary>Toggles the settled chart and consumes any pending hold before the list rebinds.</summary>
+         public void FavoratePressed()
+         {
+-            if (_song is null) return;
++            if (_song is null)
++            {
++                return;
++            }
++            State = false;
++            _pressTimer = 0f;
+             if (_isInFav)
+             {
+                 SongStorage.RemoveFromMyFavorites(_song);
+@@ -59,10 +76,11 @@
+             }
+             _isInFav = SongStorage.IsInMyFavorites(_song);
+             _image.sprite = _isInFav ? HeartRemove : HeartAdd;
++            Changed?.Invoke();
+         }
+         void LateUpdate()
+         {
+-            if(State)
++            if (State)
+             {
+                 _pressTimer += MajTimeline.DeltaTime;
+             }
+@@ -72,17 +90,9 @@
+             }
+             _pressTimer = Mathf.Max(_pressTimer, 0f);
+ 
+-            if (_isInFav && _pressTimer > PressToRemoveTime)
++            if (State && _pressTimer > (_isInFav ? PressToRemoveTime : PressToAddTime))
+             {
+                 FavoratePressed();
+-                State = false;
+-                _pressTimer = 0f;
+-            }
+-            else if(!_isInFav && _pressTimer > PressToAddTime)
+-            {
+-                FavoratePressed();
+-                State = false;
+-                _pressTimer = 0f;
+             }
+         }
+     }
+diff --git a/Assets/Tests/PlayMode/Game/Scenes/ListScene/ListManagerTests.cs b/Assets/Tests/PlayMode/Game/Scenes/ListScene/ListManagerTests.cs
+--- a/Assets/Tests/PlayMode/Game/Scenes/ListScene/ListManagerTests.cs
++++ b/Assets/Tests/PlayMode/Game/Scenes/ListScene/ListManagerTests.cs
+@@ -3,6 +3,7 @@
+ using System.Linq;
+ using System.Threading.Tasks;
+ using MajdataPlay.Collections;
++using MajdataPlay.Databases;
+ using MajdataPlay.IO;
+ using MajdataPlay.Numerics;
+ using MajdataPlay.Scenes.Game;
+@@ -10,7 +11,9 @@
+ using MajdataPlay.Tests.Game.Scenes.PlayMode.Support;
+ using NUnit.Framework;
+ using UnityEngine;
++using UnityEngine.EventSystems;
+ using UnityEngine.TestTools;
++using UnityEngine.UI;
+ 
+ #nullable enable
+ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
+@@ -47,6 +50,10 @@
+             {
+                 AddSfx(name);
+             }
++            // The list builds the multiplayer chart header even when the dialog starts closed.
++            var sprites = new GameRuntime.SpriteAssets();
++            PrivateMember.SetProperty(sprites, nameof(sprites.DifficultyBadge), CreateSprite("Difficulty badge"));
++            PrivateMember.SetProperty(GameRuntime.Instance, nameof(GameRuntime.Sprite), sprites);
+             CreateSceneSwitcherStub();
+             var xxlb = AddInactive<XxlbAnimation>("Xxlb", Canvas);
+             xxlb.gameObject.AddComponent<Animator>();
+@@ -69,7 +76,8 @@
+             PrivateMember.SetField(user, "_errorIcon", CreateRect("Error", user.transform));
+             Activate(user);
+             PrivateMember.SetField(_manager, "_userProfileDisplayer", user);
+-            PrivateMember.SetField(_manager, "_favoriteAdder", CreateFavoriteAdder(Canvas));
++            var center = PrivateMember.GetField<CenterCoverDisplayer>(_covers, "_centerCoverDisplayer");
++            PrivateMember.SetField(_manager, "_favoriteAdder", PrivateMember.GetField<FavoriteAdder>(center, "_favoriteAdder"));
+             ActivateManagers(_covers, _collections);
+             Activate(_manager);
+             yield return WaitUntil(() => PrivateMember.GetField<bool>(_manager, "_isInited"), 5f);
+@@ -191,6 +199,50 @@
+             Assert.That(s_sfx.Where(name => name.StartsWith("no_touch", StringComparison.Ordinal)).Sum(name => Sfx(name).PlayOneShotCount), Is.EqualTo(1));
+         }
+ 
++        /// <summary>Checks a normal click, the favorites shortcut, and the empty state after removing its last song.</summary>
++        /// <returns>The pointer and library navigation sequence.</returns>
++        [UnityTest]
++        public IEnumerator Heart_ClickAddsThenRemovesLastFavoriteOnRelease()
++        {
++            var previous = PrivateMember.GetStaticField<MyFavoriteSongCollection>(typeof(SongStorage), "s_myFavorites");
++            var favorites = new MyFavoriteSongCollection();
++            PrivateMember.SetStaticField(typeof(SongStorage), "s_myFavorites", favorites);
++            AddCleanup(() => PrivateMember.SetStaticField(typeof(SongStorage), "s_myFavorites", previous));
++            PublishCollections(new SongCollection("All", _songs), favorites);
++            yield return StartScene();
++            var adder = PrivateMember.GetField<FavoriteAdder>(_manager, "_favoriteAdder");
++            var heart = PrivateMember.GetField<RectTransform>(_manager, "_favoriteTarget").gameObject;
++            var events = EventSystem.current != null ? EventSystem.current : Objects.Add<EventSystem>("List events");
++            var pointer = new PointerEventData(events) { button = PointerEventData.InputButton.Left };
++            Assert.That(heart.GetComponentInParent<GraphicRaycaster>(), Is.Not.Null);
++            ExecuteEvents.Execute(heart, pointer, ExecuteEvents.pointerDownHandler);
++            yield return null;
++            Assert.That(favorites.IsEmpty, Is.True);
++            ExecuteEvents.Execute(heart, pointer, ExecuteEvents.pointerUpHandler);
++            ExecuteEvents.Execute(heart, pointer, ExecuteEvents.pointerClickHandler);
++            Assert.That(favorites.Count, Is.EqualTo(1));
++            Assert.That(adder.GetComponent<Image>().sprite, Is.SameAs(adder.HeartRemove));
++            Assert.That(_covers.SelectedSong, Is.SameAs(_songs[0]));
++
++            _manager.SelectLibraryCollection(true);
++            Assert.That(_covers.SelectedSong, Is.SameAs(_songs[0]));
++            ExecuteEvents.Execute(heart, pointer, ExecuteEvents.pointerClickHandler);
++            Assert.That(favorites.IsEmpty, Is.True);
++            Assert.That(_covers.SelectedSong, Is.Null);
++            Assert.That(heart.activeInHierarchy, Is.False);
++            Assert.That(PrivateMember.GetField<GameObject>(_covers, "_emptyCollectionNotice").activeSelf, Is.True);
++            var center = PrivateMember.GetField<CenterCoverDisplayer>(_covers, "_centerCoverDisplayer");
++            var radar = PrivateMember.GetField<MajRadarDisplayer>(center, "_majRadar");
++            var chart = PrivateMember.GetField<ChartVisualDisplayer>(center, "_chartAnalyzer");
++            Assert.That(radar.gameObject.activeSelf, Is.False);
++            Assert.That(chart.gameObject.activeSelf, Is.False);
++            _manager.SelectLibraryCollection(false);
++            Assert.That(radar.gameObject.activeInHierarchy, Is.True);
++            Assert.That(chart.gameObject.activeInHierarchy, Is.True);
++            Assert.That(_covers.SelectedSong, Is.SameAs(_songs[0]));
++            Assert.That(adder.GetComponent<Image>().sprite, Is.SameAs(adder.HeartAdd));
++        }
++
+         /// <summary>Checks that B2 arms the favorite toggle while touched.</summary>
+         /// <returns>The test coroutine.</returns>
+         [UnityTest]

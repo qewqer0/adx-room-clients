@@ -1,0 +1,148 @@
+﻿using MajdataPlay.Collections;
+using MajdataPlay.Extensions;
+using MajdataPlay.Numerics;
+using MajdataPlay.Scenes.Game.Notes;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Threading.Tasks;
+using Unity.IL2CPP.CompilerServices;
+using UnityEngine;
+
+namespace MajdataPlay.Scenes.Game
+{
+    [Il2CppSetOption(Option.NullChecks, false)]
+    [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+    internal sealed class TouchJudgeEffectDisplayer: MajComponent
+    {
+        Animator _animator;
+        GameObject[] _children = Array.Empty<GameObject>();
+
+        static readonly int TOUCH_PERFECT_ANIM_HASH = Animator.StringToHash("perfect");
+        static readonly int TOUCH_GREAT_ANIM_HASH = Animator.StringToHash("great");
+        static readonly int TOUCH_GOOD_ANIM_HASH = Animator.StringToHash("good");
+
+        // The three looping Touch clips end at frame 19. Hide them before evaluating a wrapped frame.
+        const float ANIM_LENGTH_SEC = 19f / 60f;
+
+        float _animRemainingTime;
+        private long _expectedTrigger = long.MaxValue;
+
+
+        protected override void Awake()
+        {
+            base.Awake();
+            _animator = GameObject.GetComponent<Animator>();
+            _children = Transform.GetChildren()
+                                 .Select(x => x.gameObject)
+                                 .ToArray();
+            _animator.enabled = false;
+            SetActiveInternal(false);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void OnLateUpdate()
+        {
+            AdvanceAnimation(MajTimeline.DeltaTime);
+        }
+
+        /// <summary>Advances a pooled Touch burst and hides every sprite when the clip expires.</summary>
+        /// <param name="deltaTime">Game time advanced in this frame, in seconds.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void AdvanceAnimation(float deltaTime)
+        {
+            if (!Active)
+            {
+                return;
+            }
+            if (!(deltaTime >= 0f && deltaTime < _animRemainingTime))
+            {
+                Reset();
+                return;
+            }
+            if (_expectedTrigger != long.MaxValue)
+            {
+                _animator.SetTrigger((int)_expectedTrigger);
+                _expectedTrigger = long.MaxValue;
+            }
+            _animator.Update(deltaTime);
+            _animRemainingTime -= deltaTime;
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void Reset()
+        {
+            SetActive(false);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void PlayEffect(in NoteJudgeResult judgeResult)
+        {
+            var grade = judgeResult.Grade;
+            switch (grade)
+            {
+                case JudgeGrade.LateGood:
+                case JudgeGrade.FastGood:
+                    SetActive(true);
+                    _expectedTrigger = TOUCH_GOOD_ANIM_HASH;
+                    _animRemainingTime = ANIM_LENGTH_SEC;
+                    break;
+                case JudgeGrade.LateGreat:
+                case JudgeGrade.LateGreat2nd:
+                case JudgeGrade.LateGreat3rd:
+                case JudgeGrade.FastGreat3rd:
+                case JudgeGrade.FastGreat2nd:
+                case JudgeGrade.FastGreat:
+                    SetActive(true);
+                    _expectedTrigger = TOUCH_GREAT_ANIM_HASH;
+                    _animRemainingTime = ANIM_LENGTH_SEC;
+                    break;
+                case JudgeGrade.LatePerfect3rd:
+                case JudgeGrade.FastPerfect3rd:
+                case JudgeGrade.LatePerfect2nd:
+                case JudgeGrade.FastPerfect2nd:
+                case JudgeGrade.Perfect:
+                    SetActive(true);
+                    _expectedTrigger = TOUCH_PERFECT_ANIM_HASH;
+                    _animRemainingTime = ANIM_LENGTH_SEC;
+                    break;
+            }
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public override void SetActive(bool state)
+        {
+            if (Active == state)
+                return;
+            SetActiveInternal(state);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        void SetActiveInternal(bool state)
+        {
+            Active = state;
+            base.SetActive(state);
+            switch (state)
+            {
+                case true:
+                    foreach (var child in ArrayHelper.ToEnumerable(_children))
+                    {
+                        if (child is null)
+                            continue;
+                        child.layer = MajEnv.DEFAULT_LAYER;
+                    }
+                    GameObject.layer = MajEnv.DEFAULT_LAYER;
+                    break;
+                case false:
+                    // A pool reset can occur before the first LateUpdate of a newly queued hit.
+                    _expectedTrigger = long.MaxValue;
+                    _animRemainingTime = 0f;
+                    foreach (var child in ArrayHelper.ToEnumerable(_children))
+                    {
+                        if (child is null)
+                            continue;
+                        child.layer = MajEnv.HIDDEN_LAYER;
+                    }
+                    GameObject.layer = MajEnv.HIDDEN_LAYER;
+                    break;
+            }
+        }
+    }
+}

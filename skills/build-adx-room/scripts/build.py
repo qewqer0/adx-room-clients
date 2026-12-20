@@ -17,6 +17,10 @@ REV = "f854bc47c71bac056c53cbed23f1f7785badac0e"
 UNITY = "6000.3.17f1"
 APK_HASH = "314447d1196fc661b295bca428259239241782776db6e44668c3e6d3f036a6e9"
 DEFAULT = "https://rooms.example.org"
+EDGE = "https://edge.example.org"
+MIRROR = "https://mirror.example.org"
+MAJ_VERSION = "2.1.3-r35"
+MAJ_VERSION_CODE = "48"
 
 
 def run(*args, cwd=None):
@@ -99,18 +103,38 @@ def prepare_maj(args):
     if "LanRoomPanel" not in (project / "Assets/Scripts/Scenes/List/ListManager.cs").read_text("utf-8"):
         raise ValueError("The scene integration patch was not applied")
     shutil.copytree(source / "overlay", project, dirs_exist_ok=True)
-    replace(project / "Assets/Scripts/Misc/Net/Lan/LanRoomPanel.Adx.cs", DEFAULT, args.server)
-    settings = project / "ProjectSettings/ProjectSettings.asset"
-    replace(settings, "AndroidTargetArchitectures: 3", "AndroidTargetArchitectures: 2")
-    replace(settings, "AndroidBuildApkPerCpuArchitecture: 1", "AndroidBuildApkPerCpuArchitecture: 0")
-    replace(settings, "Android: net.majdata.majdataplay\n", "Android: net.majdata.majdataplay.lan\n")
-    replace(settings, "productName: MajdataPlay\n", "productName: MajdataPlay LAN\n")
-    replace(project / "Assets/Plugins/Android/MajdataShortcuts.androidlib/src/main/res/xml/shortcuts.xml",
-            'android:targetPackage="net.majdata.majdataplay"', 'android:targetPackage="net.majdata.majdataplay.lan"')
+    configure_maj(project, args.server, args.edge, args.mirror)
     if args.packages_from:
         local_packages(project, args.packages_from)
     print("Prepared", project, flush=True)
     return project
+
+
+def configure_maj(project, server, edge, mirror):
+    """Match both the standalone Unity project and the Android build command."""
+    lan = project / "Assets/Scripts/Misc/Net/Lan"
+    panel = lan / "LanRoomPanel.Adx.cs"
+    client = lan / "LanLibraryClient.cs"
+    # Replace placeholders in one pass even if the requested host equals another placeholder.
+    for path, mapping in [(panel, {DEFAULT: server, EDGE: edge}), (client, {EDGE: edge, MIRROR: mirror})]:
+        text = path.read_text("utf-8")
+        if any(text.count(origin) != 1 for origin in mapping):
+            raise ValueError(f"Unexpected origin templates in {path.name}")
+        text = re.sub("|".join(map(re.escape, mapping)), lambda match: mapping[match[0]], text)
+        path.write_text(text, encoding="utf-8", newline="\n")
+    settings = project / "ProjectSettings/ProjectSettings.asset"
+    replace(settings, "AndroidTargetArchitectures: 3", "AndroidTargetArchitectures: 2")
+    replace(settings, "AndroidBuildApkPerCpuArchitecture: 1", "AndroidBuildApkPerCpuArchitecture: 0")
+    replace(settings, "Android: net.majdata.majdataplay\n", "Android: net.majdata.majdataplay.lan\n")
+    replace(settings, "productName: MajdataPlay\n", "productName: MajdataPlay 联机版\n")
+    replace(project / "Assets/Plugins/Android/MajdataShortcuts.androidlib/src/main/res/xml/shortcuts.xml",
+            'android:targetPackage="net.majdata.majdataplay"', 'android:targetPackage="net.majdata.majdataplay.lan"')
+    raw = settings.read_text("utf-8")
+    for name, value in [("bundleVersion", MAJ_VERSION), ("AndroidBundleVersionCode", MAJ_VERSION_CODE)]:
+        raw, count = re.subn(rf"(?m)^  {name}: .+$", f"  {name}: {value}", raw)
+        if count != 1:
+            raise ValueError(f"Missing or ambiguous Android setting: {name}")
+    settings.write_text(raw, encoding="utf-8", newline="\n")
 
 
 def build_maj(args):
@@ -139,8 +163,8 @@ def build_maj(args):
     run(args.unity, "-batchmode", "-nographics", "-quit", "-projectPath", project,
         "-giCustomCacheLocation", args.work / "GI", "-upmLogFile", args.work / "upm.log",
         "-buildTarget", "Android", "-executeMethod", "MajdataPlay.Editor.CustomBuild.BuildRelease",
-        "-customBuildPath", apk, "-customBuildName", "MajdataPlay", "-buildVersion", "2.1.3-lan.29",
-        "-androidVersionCode", "41", "-logFile", log)
+        "-customBuildPath", apk, "-customBuildName", "MajdataPlay", "-buildVersion", MAJ_VERSION,
+        "-androidVersionCode", MAJ_VERSION_CODE, "-logFile", log)
     if "Build succeeded!" not in log.read_text("utf-8", errors="replace"):
         raise RuntimeError(f"Unity did not report success. Inspect {log}")
     tools = next((android / "SDK/build-tools").glob("*/lib/apksigner.jar")).parents[1]
@@ -149,9 +173,14 @@ def build_maj(args):
 
 def verify(apk, tools, jdk, package):
     run(jdk / "bin/java.exe", "-jar", tools / "lib/apksigner.jar", "verify", "--verbose", apk)
-    info = subprocess.check_output([tools / "aapt.exe", "dump", "badging", apk], encoding="utf-8", errors="replace")
+    info = subprocess.check_output([tools / "aapt.exe", "dump", "badging", apk.name], cwd=apk.parent, encoding="utf-8", errors="replace")
     if f"package: name='{package}'" not in info:
         raise ValueError("Wrong application ID")
+    if package == "net.majdata.majdataplay.lan" and (
+        f"versionCode='{MAJ_VERSION_CODE}'" not in info or f"versionName='{MAJ_VERSION}'" not in info
+        or "native-code: 'arm64-v8a'" not in info
+    ):
+        raise ValueError("Unexpected MajdataPlay version or ABI")
     with ZipFile(apk) as z:
         for name in ["classes.dex", "lib/arm64-v8a/libil2cpp.so"]:
             z.getinfo(name)
@@ -220,6 +249,8 @@ def main():
     sub = parser.add_subparsers(dest="client", required=True)
     maj = sub.add_parser("maj")
     maj.add_argument("--unity", type=Path)
+    maj.add_argument("--edge", default=EDGE, help="Optional second room server and Cloudflare archive origin")
+    maj.add_argument("--mirror", default=MIRROR, help="Optional trusted ZIP mirror origin")
     maj.add_argument("--packages-from", type=Path, help="Optional trusted imported Unity project for local Git and registry packages")
     maj.add_argument("--prepare-only", action="store_true")
     maj.add_argument("--resume", action="store_true", help="Continue an existing prepared project, keeping its settings")
@@ -235,8 +266,17 @@ def main():
     for key, value in vars(args).items():
         if isinstance(value, Path):
             setattr(args, key, value.resolve())
-    if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?", args.server) or urlsplit(args.server).port == 0:
-        parser.error("--server requires an HTTPS hostname and optional port only")
+    for option in ("server", "edge", "mirror"):
+        if not hasattr(args, option):
+            continue
+        origin = getattr(args, option)
+        try:
+            valid = bool(re.fullmatch(r"https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?", origin))
+            valid = valid and urlsplit(origin).port != 0 and not urlsplit(origin).hostname.endswith(".")
+        except (AttributeError, ValueError):
+            valid = False
+        if not valid:
+            parser.error(f"--{option} requires an HTTPS hostname and optional port only")
     if args.work.is_relative_to(ASSETS.parent) or args.work.is_relative_to(args.source):
         parser.error("Keep the build directory outside both inputs")
     if args.client == "maj" and not args.prepare_only and not args.unity:

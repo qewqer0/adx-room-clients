@@ -33,6 +33,7 @@ namespace MajdataPlay.Net.Lan
         private static readonly Color OfflineColor = new Color32(158, 55, 66, 255);
         /// <summary>The selected panel font.</summary>
         private TMP_FontAsset _font = null!;
+        private Material? _roomTextMaterial;
         /// <summary>The live membership model.</summary>
         private LanRoomSession _session = null!;
         /// <summary>The scaled overlay canvas.</summary>
@@ -119,6 +120,7 @@ namespace MajdataPlay.Net.Lan
             FitScoreLabel(TextOf(all), 18f);
             FitScoreLabel(TextOf(favorites), 18f);
             FitScoreLabel(TextOf(refresh), 18f);
+            panel._songList = owner;
             panel.BuildDialog(selection);
             panel._modal.gameObject.SetActive(panel._session.Room is not null);
             return panel;
@@ -295,16 +297,28 @@ namespace MajdataPlay.Net.Lan
             _status.overflowMode = TextOverflowModes.Ellipsis;
             _status.color = new Color32(130, 57, 54, 255);
             _connect = Rect("Connect", card, 0, 0, 680, 500);
-            _address = Field(_connect, T("服务器 HTTPS 地址", "Server HTTPS address"), "LanRoomAddress", 26, -77, 385, 100);
-            if (string.IsNullOrWhiteSpace(_address.text))
+            _address = Field(_connect, T("服务器 HTTPS 地址", "Server HTTPS address"), "LanRoomAddress", 26, -77, 350, LanServerPresets.MaxAddress);
+            if (string.IsNullOrWhiteSpace(_address.text) || _address.text == "https://rooms.example.org" ||
+                _address.text == "https://maj.example.org")
             {
                 _address.text = AdxServer;
             }
-            ButtonAt(_connect, "ADX", 422, -77, 105, 47, () => SelectServer(AdxServer));
-            ButtonAt(_connect, "Maj", 537, -77, 117, 47, () => SelectServer(MajServer));
-            _address.onValueChanged.AddListener(_ => ResetDiscovery());
+            var aliyun = ButtonAt(_connect, T("阿里云", "Aliyun"), 387, -77, 108, 47, () => SelectServer(AdxServer));
+            var cloudflare = ButtonAt(_connect, "Cloudflare", 506, -77, 148, 47, () => SelectServer(MajServer));
+            var selected = new Color32(149, 218, 240, 255);
+            void HighlightServer(string value)
+            {
+                aliyun.targetGraphic.color = value == AdxServer ? selected : ButtonColor;
+                cloudflare.targetGraphic.color = value == MajServer ? selected : ButtonColor;
+            }
+            HighlightServer(_address.text);
+            _address.onValueChanged.AddListener(value =>
+            {
+                HighlightServer(value);
+                ResetDiscovery();
+            });
             _typeButton = ButtonAt(_connect, TypeLabel(0), 26, -308, 628, 42, CycleRoomType);
-            _password = Field(_connect, T("房间密码（可选）", "Room password (optional)"), null, 26, -134, 628, 48);
+            _password = Field(_connect, T("房间密码（可选）", "Room password (optional)"), null, 26, -134, 438, 48);
             _password.contentType = TMP_InputField.ContentType.Password;
             _name = Field(_connect, T("昵称", "Nickname"), "LanRoomName", 26, -191, 379, 18);
             _code = Field(_connect, T("四位房间码", "4-digit room code"), null, 425, -191, 229, 4);
@@ -383,6 +397,11 @@ namespace MajdataPlay.Net.Lan
             });
             _finish = ButtonAt(_room, T("提前结算", "Finish round"), 242, -503, 219, 46, () => _session.Act("finish"));
             BuildRoomControls(card);
+            BuildPresets(card, aliyun, cloudflare);
+            if (selection != null)
+            {
+                BuildLibrary(card);
+            }
         }
 
         private void LateUpdate()
@@ -455,6 +474,12 @@ namespace MajdataPlay.Net.Lan
             {
                 _historyIndex = -1;
                 _chatBox.gameObject.SetActive(false);
+            }
+            if (_libraryEntry != null && _libraryTab != null)
+            {
+                _libraryEntry.gameObject.SetActive(!inRoom);
+                _libraryTab.gameObject.SetActive(!inRoom);
+                _libraryEntry.interactable = _libraryTab.interactable = !_session.Busy;
             }
             _connect.gameObject.SetActive(!inRoom);
             _room.gameObject.SetActive(inRoom);
@@ -804,6 +829,9 @@ namespace MajdataPlay.Net.Lan
 
         private void OnDestroy()
         {
+            _libraryWork?.Cancel();
+            ClearCovers();
+            if (_roomTextMaterial != null) Destroy(_roomTextMaterial);
             PrunePreviews(null);
             if (ScreenTouchMapper.OverlayCapturesPointer == CapturesPointer)
             {
@@ -817,6 +845,8 @@ namespace MajdataPlay.Net.Lan
         private bool CapturesPointer(Vector2 position)
         {
             return (!_gameplay && _modal != null && IsOpen) ||
+                (_libraryEntry != null && _libraryEntry.gameObject.activeInHierarchy &&
+                 RectTransformUtility.RectangleContainsScreenPoint((RectTransform)_libraryEntry.transform, position)) ||
                 (_libraryActions != null && RectTransformUtility.RectangleContainsScreenPoint(_libraryActions, position)) ||
                 (_pointerRegion != null && RectTransformUtility.RectangleContainsScreenPoint(_pointerRegion, position));
         }
@@ -1101,6 +1131,21 @@ namespace MajdataPlay.Net.Lan
         {
             var label = Rect("Text", parent, x, y, width, height).gameObject.AddComponent<TextMeshProUGUI>();
             label.font = _font;
+            if (_roomTextMaterial == null && label.fontSharedMaterial != null)
+            {
+                var plain = new Material(label.fontSharedMaterial)
+                    { name = "Room text", hideFlags = HideFlags.DontSave };
+                if (plain.HasProperty("_OutlineWidth")) plain.SetFloat("_OutlineWidth", 0);
+                if (plain.HasProperty("_OutlineSoftness")) plain.SetFloat("_OutlineSoftness", 0);
+                if (plain.HasProperty("_FaceDilate")) plain.SetFloat("_FaceDilate", 0);
+                if (plain.HasProperty("_OutlineColor")) plain.SetColor("_OutlineColor", Color.clear);
+                plain.DisableKeyword("OUTLINE_ON");
+                plain.DisableKeyword("UNDERLAY_ON");
+                plain.DisableKeyword("UNDERLAY_INNER");
+                plain.DisableKeyword("GLOW_ON");
+                _roomTextMaterial = plain;
+            }
+            if (_roomTextMaterial != null) label.fontSharedMaterial = _roomTextMaterial;
             label.fontSize = size;
             label.color = Ink;
             label.richText = false;

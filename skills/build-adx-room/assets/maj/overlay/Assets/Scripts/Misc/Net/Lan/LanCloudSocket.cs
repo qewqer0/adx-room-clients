@@ -69,7 +69,7 @@ namespace MajdataPlay.Net.Lan
                 {
                     _reply = completion;
                 }
-                var message = new JObject { ["id"] = id, ["action"] = action };
+                var message = new JObject { ["id"] = id, ["action"] = action, ["scoreDelta"] = 1, ["lobbyPulse"] = 2 };
                 if (body is JObject payload)
                 {
                     message["body"] = payload;
@@ -125,12 +125,47 @@ namespace MajdataPlay.Net.Lan
             return socket;
         }
 
+        private static readonly string[] ScoreFields = { "achievement", "dxScore", "maxDxScore", "combo", "maxCombo",
+            "critical", "perfect", "great", "good", "miss", "fast", "late", "progressMs", "fc", "ap" };
+
+        /// <summary>Applies a frame only to the most recent baseline from this particular connection.</summary>
+        internal static JObject LiveRoom(JObject? previous, JArray frame)
+        {
+            var phase = (string?)previous?["phase"];
+            var pulse = frame.Count == 3 && phase is "lobby" or "drawing" or "loading" or "scheduled" or "results";
+            if (previous == null || (phase != "playing" && !pulse) ||
+                (frame.Count != 3 && frame.Count != 4 + ScoreFields.Length) ||
+                frame[0].Type != JTokenType.Integer || frame[1].Type != JTokenType.Integer || frame[2].Type != JTokenType.Integer ||
+                (long?)frame[0] != (long?)previous["round"] || (long?)frame[1] <= (long?)previous["snapshot"])
+            {
+                throw new InvalidDataException("Missing current score baseline.");
+            }
+            // The UI may still hold the previous object. Never edit it on the socket thread.
+            var next = (JObject)previous.DeepClone();
+            next["snapshot"] = frame[1];
+            next["serverNow"] = frame[2];
+            if (frame.Count == 3) return next;
+            if (next["players"] is not JArray players || frame[3].Type != JTokenType.String)
+                throw new InvalidDataException("Invalid player list.");
+            foreach (var player in players)
+            {
+                if ((string?)player["id"] != (string?)frame[3]) continue;
+                var score = new JObject();
+                for (var i = 0; i < ScoreFields.Length; ++i)
+                    score[ScoreFields[i]] = frame[i + 4];
+                player["gameScore"] = score;
+                return next;
+            }
+            throw new InvalidDataException("Unknown score owner.");
+        }
+
         /// <summary>Reads size-bounded complete JSON messages and routes acknowledgements or pushes.</summary>
         /// <param name="socket">The established socket.</param>
         /// <returns>The receive pump's lifetime.</returns>
         private async Task ReceiveAsync(ClientWebSocket socket)
         {
             var buffer = new byte[8192];
+            JObject? baseline = null;
             using var message = new MemoryStream();
             try
             {
@@ -152,6 +187,14 @@ namespace MajdataPlay.Net.Lan
                     }
                     var json = JObject.Parse(Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length));
                     message.SetLength(0);
+                    if (json["delta"] is JArray delta)
+                    {
+                        json["room"] = LiveRoom(baseline, delta);
+                    }
+                    if (json["room"] is JObject next)
+                    {
+                        baseline = next;
+                    }
                     lock (_gate)
                     {
                         if (_socket != socket)
