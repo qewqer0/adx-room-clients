@@ -283,13 +283,14 @@ namespace MajdataPlay.Net.Lan
             }
         }
 
-        private async Task ReceiptAsync(JObject ticket, string route, CancellationToken ct)
+        private async Task ReceiptAsync(JObject ticket, string route, CancellationToken ct, string? outcome = null, long elapsed = 0)
         {
             if (!Guid.TryParseExact((string?)ticket["receipt"], "D", out var receipt)) return;
             using var brief = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            brief.CancelAfter(3000);
+            brief.CancelAfter(outcome == null || outcome == "ok" ? 3000 : 1500);
             var path = Charts + "/download-receipt/" + receipt.ToString("D") +
-                (route == "oss" ? "" : "?route=" + route);
+                (outcome != null ? "?route=" + route + "&result=" + outcome + "&ms=" + Math.Min(600000L, elapsed) :
+                    route == "oss" ? "" : "?route=" + route);
             try
             {
                 await JsonAsync(path, new JObject(), true, brief.Token);
@@ -300,14 +301,101 @@ namespace MajdataPlay.Net.Lan
             }
         }
 
-        /// <summary>Try the chart mirror, Cloudflare, an existing OSS cache and finally the authenticated server.</summary>
+        // Only known route identifiers affect the request. Never send a bearer to a ticket URL.
+        internal static JObject[] OrderedRoutes(JObject plan)
+        {
+            if ((int?)plan["version"] != 2 || !Guid.TryParseExact((string?)plan["receipt"], "D", out _) ||
+                plan["routes"] is not JArray array || array.Count > 4) throw new InvalidDataException("Bad route plan.");
+            var seen = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+            return array.OfType<JObject>().Where(row =>
+            {
+                var mode = (string?)row["mode"] ?? "";
+                return (mode is "mirror" or "cloudflare" or "oss" or "gateway") && seen.Add(mode);
+            }).ToArray();
+        }
+
+        private async Task<byte[]> DownloadOrderedAsync(JObject plan, string path, string source, string id,
+            long expected, IProgress<ChartDownload> progress, CancellationToken ct)
+        {
+            var routes = OrderedRoutes(plan);
+            var size = (long?)plan["bytes"] ?? 0;
+            var digest = (string?)plan["sha256"];
+            var nonce = Guid.ParseExact((string)plan["receipt"]!, "D").ToString("D");
+            if (size is <= 0 or > LanChartPackage.MaxPackageBytes || (expected != 0 && size != expected) ||
+                (!string.IsNullOrEmpty(digest) && !LanRoomClient.IsHash(digest))) throw new InvalidDataException("Stale catalog entry.");
+            foreach (var target in routes)
+            {
+                ct.ThrowIfCancellationRequested();
+                var mode = (string)target["mode"]!;
+                var clock = Stopwatch.StartNew();
+                try
+                {
+                    Uri url;
+                    string? grant = null;
+                    bool origin = mode == "gateway";
+                    if (origin)
+                    {
+                        url = new Uri(_origin, ItemPath(source, id, "download") + "&receipt=" + nonce);
+                    }
+                    else if (mode == "oss")
+                    {
+                        var entry = await TicketAsync(path + "&route=oss&receipt=" + nonce, ct);
+                        if ((string?)entry?["mode"] == "miss") continue;
+                        if (entry == null || (string?)entry["mode"] != "oss" || (long?)entry["bytes"] != size ||
+                            (string?)entry["receipt"] != nonce || (!string.IsNullOrEmpty(digest) && (string?)entry["sha256"] != digest) ||
+                            !Uri.TryCreate((string?)entry["url"], UriKind.Absolute, out url) || !IsStorageUrl(url))
+                            throw new IOException("Object route unavailable.");
+                    }
+                    else
+                    {
+                        grant = (string?)target["grant"];
+                        if (!_preset || string.IsNullOrEmpty(digest) ||
+                            !Uri.TryCreate((string?)target["url"], UriKind.Absolute, out url) || !IsArchiveUrl(mode, url) ||
+                            grant == null || grant.Length > 320 || !grant.StartsWith("v1.", StringComparison.Ordinal)) continue;
+                    }
+                    var bytes = await RequestAsync(url, null, origin, (int)size, progress, ct, grant, origin ? null : mode)
+                        .ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    if (bytes.LongLength != size || !IsArchive(bytes) ||
+                        (!string.IsNullOrEmpty(digest) && LanRoomClient.Hash(bytes) != digest)) throw new InvalidDataException();
+                    await ReceiptAsync(plan, mode, ct, "ok", clock.ElapsedMilliseconds);
+                    ct.ThrowIfCancellationRequested();
+                    return bytes;
+                }
+                catch (LanRoomException error) when (error.Status is 401 or 403 or 429) { throw; }
+                catch (Exception error) when (!ct.IsCancellationRequested && error is not OutOfMemoryException)
+                {
+                    string result = RouteResult(error);
+                    await ReceiptAsync(plan, mode, ct, result, clock.ElapsedMilliseconds);
+                }
+            }
+            ct.ThrowIfCancellationRequested();
+            throw new LanRoomException(503, "No available download route.");
+        }
+
+        // A newly added chart may not yet exist on a replica. Only the library can reject a login.
+        internal static Exception ObjectError(HttpStatusCode status) =>
+            status == HttpStatusCode.NotFound ? new LanRoomException(404, "Archive not found.") :
+                new HttpRequestException("Object storage unavailable.");
+
+        internal static string RouteResult(Exception error) => error switch
+        {
+            LanRoomException { Status: 404 } => "missing",
+            TimeoutException => "timeout",
+            InvalidDataException => "integrity",
+            _ => "network"
+        };
+
+        /// <summary>Use the exact server sequence, or the original fallback chain on a pre-v2 server.</summary>
         internal async Task<byte[]> DownloadAsync(string source, string id, long expected, IProgress<ChartDownload> progress,
             CancellationToken ct)
         {
             if (!CanDownload) throw new LanRoomException(403, "Download not approved.");
             if (expected is < 0 or > LanChartPackage.MaxPackageBytes) throw new InvalidDataException();
             var path = ItemPath(source, id, "transfer");
-            var ticket = await TicketAsync(path + "&route=auto", ct);
+            var ticket = await TicketAsync(path + "&route=auto&plan=2", ct);
+            if ((string?)ticket?["mode"] == "ordered")
+                return await DownloadOrderedAsync(ticket!, path, source, id, expected, progress, ct);
             var digest = (string?)ticket?["sha256"];
             foreach (var mode in new[] { "mirror", "cloudflare", "oss" })
             {
@@ -379,7 +467,7 @@ namespace MajdataPlay.Net.Lan
                 throw new InvalidOperationException();
             }
             using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timer.CancelAfter(route != null ? 11000 : progress == null ? 18000 : 480000);
+            timer.CancelAfter(route != null ? 9500 : progress == null ? 18000 : 25000);
             var token = timer.Token;
             using var request = new HttpRequestMessage(body == null && grant == null ? HttpMethod.Get : HttpMethod.Post, destination);
             if (authenticated)
@@ -398,7 +486,7 @@ namespace MajdataPlay.Net.Lan
                 {
                     if (route != null)
                     {
-                        throw new HttpRequestException("Object storage unavailable.");
+                        throw ObjectError(result.StatusCode);
                     }
                     throw new LanRoomException((int)result.StatusCode, "Library request failed.");
                 }
@@ -414,7 +502,7 @@ namespace MajdataPlay.Net.Lan
                 long update = 0;
                 while (true)
                 {
-                    if (route != null) timer.CancelAfter(15000);
+                    if (route != null || progress != null) timer.CancelAfter(route != null ? 15000 : 25000);
                     var length = await stream.ReadAsync(buffer, 0, buffer.Length, token).ConfigureAwait(false);
                     if (length == 0)
                     {

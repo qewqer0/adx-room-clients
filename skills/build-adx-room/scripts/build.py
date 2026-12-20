@@ -19,8 +19,8 @@ APK_HASH = "314447d1196fc661b295bca428259239241782776db6e44668c3e6d3f036a6e9"
 DEFAULT = "https://rooms.example.org"
 EDGE = "https://edge.example.org"
 MIRROR = "https://mirror.example.org"
-MAJ_VERSION = "2.1.3-r35"
-MAJ_VERSION_CODE = "48"
+MAJ_VERSION = "2.1.3-r36"
+MAJ_VERSION_CODE = "49"
 
 
 def run(*args, cwd=None):

@@ -26,7 +26,7 @@ release = module("src", "source-tools/build_maj_source.py")
 
 class MajSourceTests(unittest.TestCase):
     def test_current_build(self):
-        self.assertEqual(("2.1.3-r35", "48"), (builder.MAJ_VERSION, builder.MAJ_VERSION_CODE))
+        self.assertEqual(("2.1.3-r36", "49"), (builder.MAJ_VERSION, builder.MAJ_VERSION_CODE))
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             net = root / "Assets/Scripts/Misc/Net/Lan"
@@ -44,8 +44,8 @@ class MajSourceTests(unittest.TestCase):
             shortcut.write_text('android:targetPackage="net.majdata.majdataplay"', "utf8")
             builder.configure_maj(root, "https://a.test", "https://b.test", "https://c.test")
             info = settings.read_text("utf8")
-            self.assertIn("AndroidBundleVersionCode: 48", info)
-            self.assertIn("bundleVersion: 2.1.3-r35", info)
+            self.assertIn("AndroidBundleVersionCode: 49", info)
+            self.assertIn("bundleVersion: 2.1.3-r36", info)
             self.assertIn("AndroidTargetArchitectures: 2", info)
             self.assertIn("net.majdata.majdataplay.lan", shortcut.read_text("utf8"))
             self.assertIn("https://a.test", (net / "LanRoomPanel.Adx.cs").read_text("utf8"))

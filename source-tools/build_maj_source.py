@@ -10,7 +10,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 UNITY = "6000.3.17f1"
-VARIANTS = ("lan.29", "lan.30", "r31", "r34", "r35")
+VARIANTS = ("lan.29", "lan.30", "r31", "r34", "r35", "r36")
 
 
 def safe(root, rel):
@@ -104,7 +104,7 @@ def build(root, version, project, unity):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", choices=VARIANTS, default="r35")
+    parser.add_argument("--version", choices=VARIANTS, default="r36")
     parser.add_argument("--root", type=Path, default=HERE, help="Unzipped release root containing versions.json")
     parser.add_argument("--out", type=Path, help="Create a new, editable project. Omit to only verify sources")
     parser.add_argument("--unity", type=Path, help="Optional Unity.exe to build an arm64 APK after preparing")

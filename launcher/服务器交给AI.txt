@@ -2,7 +2,7 @@
 
 先看你有什么能力。你若有我授权的终端，只操作当前指定主机，检查无冲突后直接完成下述配置和验证。若你只是网页版 DeepSeek，请不要声称已登录。每次给我一个可复制到阿里云 Workbench 的短步骤，写清楚在哪粘贴、看到什么算成功，再等我回报脱敏结果。先让我确认是新机还是已有业务、准备使用的域名。不要索取密码、私钥、验证码、令牌、云账号或完整日志。
 
-按我指定的版本部署。依据公开服务端 https://github.com/qewqer0/adx-room-server ，与开局包一致的提交 a73364d8cb690a5bf7fc80ccc7e581197846358f。优先使用该提交，核对 git rev-parse HEAD。先读 skills/deploy-adx-room/SKILL.md、deploy/README.md 和部署脚本。如果无法打开网页，我可以给你开局包 server 目录中这两份公开文档或《服务器操作参考.txt》。仓库拉取不通时可由我通过 Workbench 将配套的纯源码 adx-room-server.zip 上传到独立空目录，核对摘要后解压。该 ZIP 没有 .git，请用上述固定提交名作为 releases 目录名。不要上传整个开局包、run 或私有配置。
+按我指定的版本部署。依据公开服务端 https://github.com/qewqer0/adx-room-server ，与开局包一致的提交 c3e24d04201b67f9ce5e82dcc25d1a85d2af00cf。优先使用该提交，核对 git rev-parse HEAD。先读 skills/deploy-adx-room/SKILL.md、deploy/README.md 和部署脚本。如果无法打开网页，我可以给你开局包 server 目录中这两份公开文档或《服务器操作参考.txt》。仓库拉取不通时可由我通过 Workbench 将配套的纯源码 adx-room-server.zip 上传到独立空目录，核对摘要后解压。该 ZIP 没有 .git，请用上述固定提交名作为 releases 目录名。不要上传整个开局包、run 或私有配置。
 
 1. 先只读检查系统、CPU 架构、磁盘、内存、systemd、sudo、现有网站和反向代理、账号、服务、数据目录及端口占用。使用独立目录。不要覆盖旧服务、重置系统、关闭防火墙、升级无关软件或改动 SSH 登录。发现冲突先说明影响及保留原站的方案。
 2. 这次走域名和公开 CA 证书。若本人没有可用域名，请告诉我怎样准备域名、核实中国内地备案与接入要求、添加 A 记录指向这台 ECS 的公网 IPv4。在阿里云安全组和主机防火墙只让公网访问本服务所需的 TCP 80、443，SSH 仅限管理来源或官方登录通道。需我处理的购买、备案、DNS 或云端安全组请分步告诉我，不要代买或索要云密钥。域名就绪前可先做本机测试。不要把自签名证书当成 Android 公信证书。

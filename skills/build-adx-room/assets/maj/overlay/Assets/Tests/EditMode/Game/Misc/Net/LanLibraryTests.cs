@@ -3,6 +3,7 @@ using NUnit.Framework;
 using Newtonsoft.Json.Linq;
 using System;
 using System.IO;
+using System.Net;
 using System.Threading;
 
 #nullable enable
@@ -11,6 +12,50 @@ namespace MajdataPlay.Tests
     /// <summary>Exercises the library contract without accounts, external services or production files.</summary>
     public sealed class LanLibraryTests
     {
+        [Test]
+        public void ReplicaMissDoesNotDisableRoute()
+        {
+            Assert.AreEqual("missing", LanLibraryClient.RouteResult(LanLibraryClient.ObjectError(HttpStatusCode.NotFound)));
+            Assert.AreEqual("missing", LanLibraryClient.RouteResult(new LanRoomException(404, "Missing")));
+            var denied = LanLibraryClient.ObjectError(HttpStatusCode.Forbidden);
+            Assert.IsFalse(denied is LanRoomException);
+            Assert.AreEqual("network", LanLibraryClient.RouteResult(denied));
+            Assert.AreEqual("network", LanLibraryClient.RouteResult(new IOException()));
+            Assert.AreEqual("timeout", LanLibraryClient.RouteResult(new TimeoutException()));
+            Assert.AreEqual("integrity", LanLibraryClient.RouteResult(new InvalidDataException()));
+        }
+
+        [Test]
+        public void OrderedTicketsKeepGatewayFirstAndSkipDuplicates()
+        {
+            var plan = new JObject
+            {
+                ["version"] = 2, ["receipt"] = Guid.NewGuid().ToString("D"),
+                ["routes"] = new JArray(new JObject { ["mode"] = "gateway" }, new JObject { ["mode"] = "oss" },
+                    new JObject { ["mode"] = "gateway" }, new JObject { ["mode"] = "unknown" })
+            };
+            var actual = LanLibraryClient.OrderedRoutes(plan);
+            Assert.That(actual.Length, Is.EqualTo(2));
+            Assert.That((string?)actual[0]["mode"], Is.EqualTo("gateway"));
+            Assert.That((string?)actual[1]["mode"], Is.EqualTo("oss"));
+            plan["receipt"] = "bad";
+            Assert.Throws<InvalidDataException>(() => LanLibraryClient.OrderedRoutes(plan));
+        }
+
+        [Test]
+        public void OrderedTicketsNeverInsertDisabledRoutes()
+        {
+            var plan = new JObject
+            {
+                ["version"] = 2, ["receipt"] = Guid.NewGuid().ToString("D"), ["routes"] = new JArray()
+            };
+            Assert.That(LanLibraryClient.OrderedRoutes(plan), Is.Empty);
+            plan["routes"] = new JArray(new JObject { ["mode"] = "cloudflare" }, new JObject { ["mode"] = "mirror" });
+            Assert.That((string?)LanLibraryClient.OrderedRoutes(plan)[0]["mode"], Is.EqualTo("cloudflare"));
+            plan["version"] = 3;
+            Assert.Throws<InvalidDataException>(() => LanLibraryClient.OrderedRoutes(plan));
+        }
+
         [Test]
         public void MirrorAndEdgeNeverAcceptArbitraryTicketDestinations()
         {

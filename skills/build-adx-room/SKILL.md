@@ -15,7 +15,7 @@ description: 在 Windows 上从用户提供的 AstroDX 2.2.0.0023 原版 APK 或
 
 - 从使用者指定的仓库读取当前提交。先执行 git status 和 git rev-parse HEAD，核对 skills/build-adx-room/assets/adx/repack.py 中的清单版本以及 scripts/build.py 中的 MAJ_VERSION 和 MAJ_VERSION_CODE。之前的对话、已安装的 Skill 或旧 APK 文件名可能已过期。
 - 使用群文件时直接运行同一份 START.cmd，记录界面显示的来源、两端版本、Git 提交和最后的 .build.json。仅“GitHub 已同步”表示本次完成了在线检查。不要从旧安装包名称推断构建成功。
-- 本次公开源码基线为 ADX r29 与 Maj r35。开发修改和发布步骤见仓库 launcher/README.md。个人预设、发行签名、口令和真实域名不能混入公开提交。
+- 本次公开源码基线为 ADX r30 与 Maj r36。新版按服务端下发的下载计划选择线路。旧服务继续使用旧接口。开发修改和发布步骤见仓库 launcher/README.md。个人预设、发行签名、口令和真实域名不能混入公开提交。
 - ADX 导入官方谱面时，成绩同步可单独跳过。若看到「来源成绩缓存格式暂无法同步」且没有导入文件，先检查是否仍在用 r28 或更早版本。使用同签名 r29 及以上版本重试，保留原版与联机版数据，不要要求玩家清空缓存。
 
 ## 输入是原版 APK
@@ -34,7 +34,7 @@ python -B scripts/build.py adx --source "$apk" --work "$newDir" --server "$origi
 
 ## 输入是 Maj 源码
 
-本版生成 `2.1.3-r35`，Android 版本码 48，ARM64。需要直接浏览或修改现成 Unity 工程，或者还原历史版本时，可获取 [完整源码](https://github.com/qewqer0/adx-room-clients/releases/tag/maj-2.1.3-r35)。使用附件 `MajdataPlay-Online-2.1.3-r35-source.zip` 并按内部 README.txt 操作。附件里已经应用过修改，不要重复套补丁，也不要把修改后的文件夹传给需要原版 Git 仓库的 `--source`。
+本版生成 `2.1.3-r36`，Android 版本码 49，ARM64。需要直接浏览或修改现成 Unity 工程，或者还原历史版本时，可获取 [完整源码](https://github.com/qewqer0/adx-room-clients/releases/tag/maj-2.1.3-r36)。使用附件 `MajdataPlay-Online-2.1.3-r36-source.zip` 并按内部 README.txt 操作。附件里已经应用过修改，不要重复套补丁，也不要把修改后的文件夹传给需要原版 Git 仓库的 `--source`。
 
 使用带 Git 历史的上游检出目录。脚本从固定提交导出跟踪文件和对应的五个子模块，忽略未提交改动，不修改原工作树。若用户只给了源码压缩包或子模块不全，在独立目录准备如下基线，避免切换用户分支。
 

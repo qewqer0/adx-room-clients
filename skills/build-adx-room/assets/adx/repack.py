@@ -76,8 +76,8 @@ def patch_manifest(original):
     data = bytearray(original)
     replacements = {
         ("manifest", "package"): (ORIGINAL, PRIVATE),
-        ("manifest", "versionCode"): (4, 40),
-        ("manifest", "versionName"): ("2.2.0.0023", "2.2.0.0023-r29"),
+        ("manifest", "versionCode"): (4, 41),
+        ("manifest", "versionName"): ("2.2.0.0023", "2.2.0.0023-r30"),
         ("application", "label"): (0x7F040005, "AstroDX 联机版"),
         ("activity", "name"): (UNITY_ACTIVITY, PATCH_ACTIVITY),
         ("provider", "authorities"): (

@@ -343,87 +343,149 @@ final class RoomClient {
         if (stop != null && stop.get()) throw new InterruptedIOException("已停止下载");
     }
 
+    static java.util.List<String> downloadOrder(JSONObject plan) throws IOException {
+        if (plan == null || !"ordered".equals(plan.optString("mode")))
+            return java.util.Arrays.asList("mirror", "cloudflare", "oss", "gateway");
+        org.json.JSONArray list = plan.optJSONArray("routes");
+        if (plan.optInt("version") != 2 || list == null || list.length() > 4 ||
+                !plan.optString("receipt").matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"))
+            throw new IOException("谱库线路信息无效，请刷新");
+        java.util.List<String> order = new java.util.ArrayList<>();
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject step = list.optJSONObject(i);
+            if (step == null) continue;
+            String mode = step.optString("mode");
+            if (("mirror".equals(mode) || "cloudflare".equals(mode) || "oss".equals(mode) ||
+                    "gateway".equals(mode)) && !order.contains(mode)) order.add(mode);
+        }
+        return order;
+    }
+
+    private void outcome(String receipt, String kind, String session, String result, long started) {
+        long ms = Math.max(0L, Math.min(600000L, SystemClock.elapsedRealtime() - started));
+        try {
+            account(RECEIPTS + receipt + "?route=" + kind + "&result=" + result + "&ms=" + ms,
+                    session, new JSONObject());
+        } catch (Exception ignored) {
+            // Reporting is best effort. Never retry a verified ZIP because of a lost receipt.
+        }
+    }
+
     File downloadLibrary(String path, String session, File cache, DownloadProgress progress, long expected,
             AtomicBoolean stop) throws Exception {
         checkStopped(stop);
         if (expected > MAX_PACKAGE) throw new IOException("谱包超过 24 MiB");
         String transfer = path.replace("/download?", "/transfer?");
-        JSONObject ticket = plan(transfer + "&route=auto", session);
-        String digest = ticket == null ? "" : ticket.optString("sha256");
+        JSONObject first = plan(transfer + "&route=auto&plan=2", session);
+        boolean ordered = first != null && "ordered".equals(first.optString("mode"));
+        String receipt = ordered ? first.optString("receipt") : "";
+        String digest = first == null ? "" : first.optString("sha256", "");
         boolean known = RoomServerProfiles.SELF_HOST.equals(origin) || RoomServerProfiles.MAJDATA.equals(origin);
-        for (String kind : new String[]{"mirror", "cloudflare", "oss"}) {
+        if (ordered && (first.optLong("bytes") <= 0 || first.optLong("bytes") > MAX_PACKAGE ||
+                expected > 0 && first.optLong("bytes") != expected ||
+                !digest.isEmpty() && !digest.matches("[0-9a-f]{64}"))) throw new IOException("目录已更新，请刷新后重试");
+        IOException last = null;
+        for (String kind : downloadOrder(first)) {
             checkStopped(stop);
+            long started = SystemClock.elapsedRealtime();
+            boolean gateway = "gateway".equals(kind);
             boolean oss = "oss".equals(kind);
-            if (oss && (ticket == null || "routes".equals(ticket.optString("mode")))) {
-                ticket = plan(transfer, session);
-                checkStopped(stop);
-            }
-            if (ticket == null || !known && !oss) continue;
-            long length = ticket.optLong("bytes", -1);
-            if (length < 1 || length > MAX_PACKAGE || expected > 0 && length != expected) continue;
-            JSONObject route = oss ? ticket : null;
-            if (!oss && "routes".equals(ticket.optString("mode")) && digest.matches("[a-f0-9]{64}")) {
-                org.json.JSONArray routes = ticket.optJSONArray("routes");
-                for (int i = 0; routes != null && i < Math.min(4, routes.length()); i++) {
-                    JSONObject candidate = routes.optJSONObject(i);
-                    if (candidate != null && kind.equals(candidate.optString("mode"))) {
-                        route = candidate;
-                        break;
-                    }
-                }
-            }
-            if (route == null || !kind.equals(route.optString("mode"))) continue;
-            String endpoint = route.optString("url");
-            if (!signedTarget(kind, endpoint)) continue;
-            String grant = route.optString("grant");
-            if (!oss && (!grant.startsWith("v1.") || grant.length() > 320)) continue;
-            if (digest.isEmpty()) digest = ticket.optString("sha256", "");
-            if (!digest.isEmpty() && !digest.matches("[0-9a-f]{64}")) continue;
             HttpsURLConnection connection = null;
             try {
-                progress.status("正在连接" + (oss ? " OSS" : "mirror".equals(kind) ? "谱库镜像" : " Cloudflare"));
-                connection = (HttpsURLConnection) new URL(endpoint).openConnection();
-                connection.setInstanceFollowRedirects(false);
-                connection.setConnectTimeout(8500);
-                connection.setReadTimeout(15000);
-                connection.setUseCaches(false);
-                connection.setRequestProperty("Accept-Encoding", "identity");
-                if (!oss) {
-                    byte[] content = grant.getBytes(StandardCharsets.US_ASCII);
-                    connection.setRequestMethod("POST");
-                    connection.setRequestProperty("Content-Type", "text/plain");
-                    connection.setDoOutput(true);
-                    connection.setFixedLengthStreamingMode(content.length);
-                    try (OutputStream out = connection.getOutputStream()) { out.write(content); }
+                String grant = null;
+                long length = ordered ? first.optLong("bytes") : expected;
+                JSONObject ticket = first;
+                if (gateway) {
+                    progress.status("正在从服务器下载");
+                    connection = connect(path + (ordered ? "&receipt=" + receipt : ""), null);
+                    connection.setRequestProperty("Authorization", "Bearer " + session);
+                    connection.setReadTimeout(ordered ? 25000 : UPLOAD_RESPONSE_TIMEOUT);
+                    checkResponse(connection);
+                } else {
+                    if (oss && (ordered || first == null || "routes".equals(first.optString("mode")))) {
+                        ticket = plan(transfer + (ordered ? "&route=oss&receipt=" + receipt : ""), session);
+                        checkStopped(stop);
+                    }
+                    JSONObject route = null;
+                    if (oss) {
+                        if (ticket == null) throw new IOException("OSS 线路暂不可用");
+                        if ("miss".equals(ticket.optString("mode"))) continue;
+                        if (!"oss".equals(ticket.optString("mode"))) continue;
+                        if (ordered && (!receipt.equals(ticket.optString("receipt")) ||
+                                length != ticket.optLong("bytes") || !digest.isEmpty() && !digest.equals(ticket.optString("sha256"))))
+                            throw new IOException("下载凭证已过期");
+                        route = ticket;
+                    } else if (known && ticket != null && (ordered || "routes".equals(ticket.optString("mode")))
+                            && digest.matches("[a-f0-9]{64}")) {
+                        org.json.JSONArray routes = ticket.optJSONArray("routes");
+                        for (int i = 0; routes != null && i < Math.min(4, routes.length()); i++) {
+                            JSONObject candidate = routes.optJSONObject(i);
+                            if (candidate != null && kind.equals(candidate.optString("mode"))) { route = candidate; break; }
+                        }
+                    }
+                    if (route == null || ticket == null) continue;
+                    length = ticket.optLong("bytes", -1);
+                    if (length < 1 || length > MAX_PACKAGE || expected > 0 && expected != length) continue;
+                    String endpoint = route.optString("url");
+                    if (!signedTarget(kind, endpoint)) continue;
+                    grant = route.optString("grant");
+                    if (!oss && (!grant.startsWith("v1.") || grant.length() > 320)) continue;
+                    if (digest.isEmpty()) digest = ticket.optString("sha256", "");
+                    if (!digest.isEmpty() && !digest.matches("[0-9a-f]{64}")) continue;
+                    progress.status("正在连接" + (oss ? " OSS" : "mirror".equals(kind) ? "谱库镜像" : " Cloudflare"));
+                    connection = (HttpsURLConnection) new URL(endpoint).openConnection();
+                    connection.setInstanceFollowRedirects(false);
+                    connection.setConnectTimeout(8500);
+                    connection.setReadTimeout(15000);
+                    connection.setUseCaches(false);
+                    connection.setRequestProperty("Accept-Encoding", "identity");
+                    if (!oss) {
+                        byte[] content = grant.getBytes(StandardCharsets.US_ASCII);
+                        connection.setRequestMethod("POST");
+                        connection.setRequestProperty("Content-Type", "text/plain");
+                        connection.setDoOutput(true);
+                        connection.setFixedLengthStreamingMode(content.length);
+                        try (OutputStream out = connection.getOutputStream()) { out.write(content); }
+                    }
+                    int status = connection.getResponseCode();
+                    if (status == 404) {
+                        if (ordered) outcome(receipt, kind, session, "missing", started);
+                        continue;
+                    }
+                    if (status != 200) throw new IOException("下载线路异常");
                 }
-                if (connection.getResponseCode() != 200) continue;
                 File verified = receive(connection, cache, progress, length, digest.isEmpty() ? null : digest, false, stop);
-                confirm(ticket.optString("receipt"), kind, session);
+                if (ordered) outcome(receipt, kind, session, "ok", started);
+                else if (!gateway) confirm(ticket.optString("receipt"), kind, session);
                 return verified;
             } catch (IOException failed) {
                 checkStopped(stop);
+                if (failed instanceof HttpError) {
+                    int status = ((HttpError) failed).status;
+                    if (status == 401 || status == 403 || status == 429) throw failed;
+                }
+                if (ordered) outcome(receipt, kind, session, failed instanceof java.net.SocketTimeoutException ?
+                        "timeout" : failed instanceof ChartIntegrityException ? "integrity" : "network", started);
+                last = failed;
             } finally {
                 if (connection != null) connection.disconnect();
             }
         }
         checkStopped(stop);
-        progress.status("正在从服务器下载");
-        HttpsURLConnection connection = connect(path, null);
-        try {
-            connection.setRequestProperty("Authorization", "Bearer " + session);
-            connection.setReadTimeout(UPLOAD_RESPONSE_TIMEOUT);
-            checkResponse(connection);
-            return receive(connection, cache, progress, expected, digest.matches("[a-f0-9]{64}") ? digest : null, false, stop);
-        } finally {
-            connection.disconnect();
-        }
+        if (!ordered && last != null) throw last;
+        throw new IOException("当前可用线路均未能完成下载，请稍后重试");
     }
+
+    private static final class ChartIntegrityException extends IOException {
+        ChartIntegrityException(String reason) { super(reason); }
+    }
+
     private static File receive(HttpsURLConnection connection, File cache, DownloadProgress progress,
             long expected, String hash, boolean room, AtomicBoolean stop) throws Exception {
         checkStopped(stop);
         long length = connection.getContentLengthLong();
         if (length > MAX_PACKAGE || expected > MAX_PACKAGE || length >= 0 && expected > 0 && length != expected)
-            throw new IOException("谱包大小异常");
+            throw new ChartIntegrityException("谱包大小异常");
         if (length < 0) length = expected;
         File directory = new File(cache, "adx-room");
         if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("无法创建谱包缓存目录");
@@ -442,16 +504,16 @@ final class RoomClient {
                     checkStopped(stop);
                     if (size < 4) System.arraycopy(buffer, 0, prefix, size, Math.min(4 - size, count));
                     size += count;
-                    if (size > MAX_PACKAGE || length >= 0 && size > length) throw new IOException("谱包大小异常");
+                    if (size > MAX_PACKAGE || length >= 0 && size > length) throw new ChartIntegrityException("谱包大小异常");
                     output.write(buffer, 0, count);
                     if (hash != null) digest.update(buffer, 0, count);
                     progress.bytes(size, length);
                 }
             }
-            if (size == 0 || length >= 0 && size != length) throw new IOException("谱包下载不完整");
+            if (size == 0 || length >= 0 && size != length) throw new ChartIntegrityException("谱包下载不完整");
             if (!room && (prefix[0] != 'P' || prefix[1] != 'K' || prefix[2] != 3 || prefix[3] != 4))
-                throw new IOException("下载内容不是 ZIP 谱包");
-            if (hash != null && !hash.equals(hex(digest.digest()))) throw new IOException("谱包内容校验失败");
+                throw new ChartIntegrityException("下载内容不是 ZIP 谱包");
+            if (hash != null && !hash.equals(hex(digest.digest()))) throw new ChartIntegrityException("谱包内容校验失败");
             progress.received(size, length);
             verified = true;
             return downloaded;
