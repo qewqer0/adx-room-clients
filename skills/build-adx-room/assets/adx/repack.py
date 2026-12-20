@@ -76,8 +76,9 @@ def patch_manifest(original):
     data = bytearray(original)
     replacements = {
         ("manifest", "package"): (ORIGINAL, PRIVATE),
-        ("manifest", "versionCode"): (4, 34),
-        ("application", "label"): (0x7F040005, "AstroDX 联机试验"),
+        ("manifest", "versionCode"): (4, 39),
+        ("manifest", "versionName"): ("2.2.0.0023", "2.2.0.0023-r28"),
+        ("application", "label"): (0x7F040005, "AstroDX 联机版"),
         ("activity", "name"): (UNITY_ACTIVITY, PATCH_ACTIVITY),
         ("provider", "authorities"): (
             f"com.keiwando.nativefileso.{ORIGINAL}.fileprovider",
@@ -159,10 +160,17 @@ def patch_manifest(original):
             if tag == "application":
                 parts.extend([
                     element("uses-permission", name="android.permission.MANAGE_EXTERNAL_STORAGE"),
+                    element("uses-permission", name="android.permission.ACCESS_WIFI_STATE"),
+                    element("uses-permission", name="android.permission.POST_NOTIFICATIONS"),
                 ])
                 if "name" in names:
                     raise ValueError("The original APK already supplies an Application class")
-                parts.append(start_element(tag, attrs + [attribute("name", PATCH_APPLICATION)]))
+                chunk = start_element(tag, attrs + [attribute("name", PATCH_APPLICATION)])
+                parts.extend([
+                    chunk,
+                    element("receiver", name="io.chartroom.adxpatch.DebugPairingReply",
+                            enabled=True, exported=False),
+                ])
                 continue
             if (tag == "activity" and "name" in names
                     and u32(attrs[names.index("name")], 16) == pool.strings.index(PATCH_ACTIVITY)):
@@ -206,7 +214,7 @@ def patch_resource_package(original):
     return data
 
 
-def repack(source, dex, output, room_config=None, native=None, room_ui_key=None):
+def repack(source, dex, output, room_config=None, native=None, conscrypt=None, room_ui_key=None):
     if source.resolve() == output.resolve():
         raise ValueError("Requested output must differ from the original APK")
     with source.open("rb") as stream:
@@ -234,6 +242,10 @@ def repack(source, dex, output, room_config=None, native=None, room_ui_key=None)
                     outgoing.writestr(item, content)
             for number, file in enumerate(dex_files, start=2):
                 outgoing.write(file, f"classes{number}.dex", zipfile.ZIP_DEFLATED)
+            if conscrypt is not None:
+                outgoing.write(conscrypt, "org/conscrypt/conscrypt.properties", zipfile.ZIP_DEFLATED)
+                outgoing.write(Path(__file__).with_name("wireless-dependencies.txt"),
+                               "assets/adx-wireless-dependencies.txt", zipfile.ZIP_DEFLATED)
             if room_config is not None:
                 outgoing.writestr("assets/adx-room.json", room_config.read_bytes(), zipfile.ZIP_DEFLATED)
             if room_ui_key is not None:
@@ -254,6 +266,7 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--room-config", type=Path)
     parser.add_argument("--native", type=Path)
+    parser.add_argument("--conscrypt", type=Path)
     parser.add_argument("--room-ui-key", type=Path)
     args = parser.parse_args()
-    repack(args.source, args.dex, args.output, args.room_config, args.native, args.room_ui_key)
+    repack(args.source, args.dex, args.output, args.room_config, args.native, args.conscrypt, args.room_ui_key)

@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ADX × MajdataPlay · 联机开局包</title>
+<style>
+:root{--ink:#21193d;--violet:#6241ef;--lime:#d8fb79;--orange:#ff996e;--muted:#645f79;--brd:#d9d6e7;--paper:#fffefa;--pale:#f0ecff;--teal:#126b55}
+*{box-sizing:border-box} [hidden]{display:none!important} body{margin:0;color:var(--ink);font:16px/1.55 "Microsoft YaHei","PingFang SC",system-ui,sans-serif;background-color:#efedf6;background-image:radial-gradient(#a391e535 .9px,transparent .9px);background-size:22px 22px}
+button,input,textarea,select{font:inherit;color:inherit} button,a{touch-action:manipulation} button{cursor:pointer;border:0;font-weight:700;background:none;line-height:1.3}button:disabled{cursor:not-allowed}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #947cff;outline-offset:3px}button:active:not(:disabled){transform:translateY(1px)}
+button:hover:not(:disabled),a:hover{filter:brightness(1.12)}a{color:#5233d8;text-underline-offset:3px} h1,h2,h3,p{margin:0}
+.wrap{width:min(calc(100% - 64px),1120px);margin:auto} .flex,.row,header,footer,.brand{display:flex;align-items:center;gap:14px}.row,header,footer{justify-content:space-between}
+header{padding:21px 0}.brand{font:900 24px/1 Arial,sans-serif;letter-spacing:-.7px}.brand svg{width:56px}.brand span{margin-left:4px;font:700 15px "Microsoft YaHei";border-left:1px solid #bfb9d6;padding-left:20px;letter-spacing:0}
+.btn,.sub{background:#fff;border:1px solid var(--brd);padding:10px 18px;border-radius:13px;font-size:15px}.btn:hover{border-color:var(--violet)}.sub{color:var(--violet);background:var(--pale);border-color:#d7ceff}
+main{border-radius:30px;background:var(--paper);box-shadow:0 14px 50px #2a1b4b12,0 1px 2px #2a1b4b0b;overflow:hidden;display:grid;grid-template-columns:36.5% 1fr;border:1px solid #d7d2e6}
+aside{background:radial-gradient(circle at 70% 47%,#41299a,transparent 62%),linear-gradient(132deg,#1a142e,#211548 84%,#291e52);color:white;position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;padding:34px;justify-content:space-between;gap:20px}
+.kicker{display:flex;gap:10px;align-items:center;color:var(--lime);font:bold 14px Arial,sans-serif;letter-spacing:1.35px}.kicker:before{height:10px;width:10px;content:'';background:var(--lime);border-radius:100%}
+h1{font-size:clamp(43px,4vw,58px);line-height:1.2;letter-spacing:-1.5px;margin:20px 0 12px;font-weight:850} h1 span{color:var(--lime)}
+aside p{font-size:16px;color:#dbd6f4;margin:0;line-height:1.75}.orbit{height:210px;position:relative;flex:auto}.orbit svg{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:136%;max-height:340px}
+.footnote{background:#ffffff0e;border:1px solid #ffffff25;border-radius:17px;padding:14px 17px;z-index:2;backdrop-filter:blur(7px)}
+.footnote b{font-size:17px}aside .footnote p{font-size:14px;margin-top:5px;line-height:1.55}.footnote a,.footnote button{color:var(--lime);font-size:14px;text-decoration:underline;text-underline-offset:3px;padding:0;margin-top:9px}
+article{padding:32px 39px;display:flex;flex-direction:column;justify-content:center;min-height:600px}nav{background:#efedf5;padding:5px;border-radius:15px;display:flex;gap:5px;margin-bottom:22px}nav button{flex:1;color:var(--muted);padding:12px;font-size:17px;border-radius:11px}nav button[aria-pressed=true]{background:#231c3d;color:#fff;box-shadow:0 2px 5px #21193d22}
+h2{font-size:30px;line-height:1.34;margin:14px 0;letter-spacing:-.8px}.num,.tag{font-size:14px;color:#5136c3;font-weight:bold;letter-spacing:.3px}.step{font-size:18px;display:flex;align-items:center;gap:9px;font-weight:bold}.index{font:800 14px Arial;display:grid;place-items:center;width:25px;height:25px;border-radius:9px;color:white;background:#2d2549}.tiny,.detail{font-size:14px;color:var(--muted);line-height:1.55}.detail{margin-top:8px}
+.serverbox{background:#f3f0ff;border:1px solid #ddd6fb;border-radius:17px;padding:15px 17px;gap:12px;margin-bottom:20px}.serverbox .step{color:#392584}.serverbox .index{background:var(--violet)}.serverbox p{font-size:14px;margin-top:4px;color:#5e5484}.copy{border-radius:12px;background:var(--violet);padding:14px 17px;color:white;white-space:nowrap;font-size:16px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-top:12px}.choice{position:relative;text-align:left;padding:14px 16px 13px;border:2px solid #e1deeb;border-radius:17px;background:#fff;transition:background .15s}.choice b{font:900 24px Arial,sans-serif;letter-spacing:-.45px}.choice small{display:block;font-weight:500;color:var(--muted);font-size:14px;line-height:1.45;margin-top:5px}.choice:after{content:'';position:absolute;right:16px;top:16px;border:2px solid #d9d5e6;width:16px;height:16px;border-radius:50%}.choice[aria-pressed=true]{background:#f7f5ff;border-color:var(--violet)}.choice[aria-pressed=true]:after{border:5px solid var(--violet);width:10px;height:10px;background:white}.choice[aria-pressed=true] b{color:#4d31bd}.choice:hover{border-color:#a08cfb}
+input[type=text],input[type=url],select,textarea{display:block;width:100%;border:1.5px solid #ccc6df;border-radius:12px;padding:11px 14px;background:white;line-height:1.5;margin-top:11px;font-size:16px}input::placeholder{color:#777086}#unity{font:14px/1.5 Consolas,"Microsoft YaHei";padding:10px 12px}
+#majSetup{background:#fff6eb;padding:13px 15px;border:1px solid #ffdbbb;margin:13px 0 4px;border-radius:15px;font-size:14px}#majSetup strong{color:#8a441d}#majSetup .detail{margin-top:4px}
+.group{margin-top:17px}.terms{display:flex;gap:10px;align-items:flex-start;cursor:pointer;font-size:14px;line-height:1.6;margin:16px 0 13px}.terms input{width:19px;height:19px;margin:2px 0 0;accent-color:var(--violet);flex:none;cursor:pointer}
+.main{border-radius:14px;width:100%;color:white;background:var(--violet);font-size:19px;padding:16px 18px;box-shadow:0 5px 15px #5228dc25}.main:disabled{color:#766e93;background:#e7e3f1;box-shadow:none}.main:not(:disabled):hover{background:#5232cf} #foot{text-align:center;margin-top:10px;font-size:13px}
+h3{font-size:18px}.space{margin-top:18px}.bar{border-radius:20px;background:#eeeaf9;height:14px;overflow:hidden;margin:23px 0 12px}#pct{height:100%;background:linear-gradient(to right,#6845ef,#a389ff);border-radius:20px;transition:width .5s}.percent{font:bold 26px Arial;color:var(--violet)}
+.panel{padding:18px;margin:18px 0;background:#f5f3fc;border:1px solid #e3dff3;border-radius:16px;word-wrap:break-word} .panel strong{display:block;line-height:1.6}.panel b{color:#4935ba;font-size:20px;overflow-wrap:anywhere}.ok{color:var(--teal)}.warn{border-radius:13px;padding:13px 15px;background:#fff1df;color:#763417;font-size:15px;margin:14px 0}
+#stage,#reason{overflow-wrap:anywhere}.next{margin-top:12px;width:100%} #digest{word-break:break-all;font:13px/1.5 Consolas}details{margin-top:13px;color:var(--muted);font-size:14px}summary{cursor:pointer}#copybox{width:min(680px,94vw);padding:27px;border:0;box-shadow:0 14px 70px #22144f55;border-radius:22px;color:var(--ink)}#copybox::backdrop{background:#160f3099}#copybox h2{margin:0;font-size:25px}#copybox p{margin:14px 0}#prompt{height:215px;resize:vertical;font-size:15px;background:#f9f8fd;margin-bottom:16px}#copystatus{color:var(--teal);font-size:15px;font-weight:700}
+footer{font-size:13px;color:var(--muted);margin:18px 0 24px;gap:12px;flex-wrap:wrap}footer a{color:#50476e}#live{font-size:14px;margin-bottom:14px}
+@media(min-width:900px) and (max-height:825px){header{padding:13px 0}nav{margin-bottom:16px}article{padding:23px 31px;min-height:558px}.serverbox{padding:11px 13px;margin-bottom:15px}.choice{padding:12px 14px}.group{margin-top:14px}.terms{margin:13px 0}.main{padding:14px}.orbit{height:168px}aside{padding:29px 33px;gap:12px}footer{margin-top:12px}}
+@media(max-width:940px){.wrap{width:calc(100% - 32px)}article{padding:24px}aside{padding:24px}.choice b{font-size:21px}.copy{font-size:14px}.choice:after{right:9px}.step{font-size:17px}.choice small{font-size:13px}}
+@media(max-width:800px){main{grid-template-columns:1fr;border-radius:22px}aside{padding:23px;gap:14px}aside .orbit{position:absolute;inset:0 0 auto auto;height:140px;width:42%;z-index:-1;opacity:.72}aside h1{font-size:35px;margin:10px 0 0}aside h1 br{display:none}aside>div>p#slogan{font-size:14px;margin-top:9px;max-width:74%}.footnote{padding:11px 14px}.footnote b{font-size:15px}article{min-height:auto;padding:22px}.brand span{display:none}header{padding:16px 0}.brand{gap:8px;font-size:20px}.brand svg{width:38px}footer{align-items:flex-start}header .flex{gap:6px}header .btn{font-size:13px;padding:9px}.choice{padding:12px 9px}.choice b{font-size:19px}.choice:after{display:none}}
+@media(max-width:520px){.wrap{width:calc(100% - 20px)}article{padding:16px}aside{padding:17px}.serverbox{display:block}.copy{width:100%;margin-top:12px}.brand{font-size:17px}.brand svg{width:30px}nav button{font-size:15px}.detail,.tiny,.terms{font-size:13px}.step{font-size:16px}aside h1{font-size:29px}footer{padding:0 6px}.choice{min-height:88px}.choices{gap:8px}.choice b{font-size:18px}}
+@media(max-width:520px){aside .orbit{width:34%;right:-23px;opacity:.47}aside h1{font-size:27px}#majSetup .row{flex-wrap:wrap;gap:4px}#majSetup a{white-space:nowrap}.terms a{white-space:nowrap}}
+#aiLinks{margin-top:14px;font-size:14px;display:flex;flex-wrap:wrap;gap:10px 20px}#aiLinks a{font-weight:700}
+</style>
+<style>
+.revision{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:#146450;text-decoration:none}
+.revision:hover{text-decoration:underline}.revision:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.revision code{font:600 13px Consolas,monospace}.revision.cached{color:#8d4b14}
+header>div.flex{flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:760px){header{flex-wrap:wrap;gap:14px}header>div.flex{justify-content:flex-start}.revision{font-size:13px}}
+</style>
+<body>
+<div class="wrap">
+<header><div class="brand"><svg viewBox="0 0 100 72" fill="none" stroke-width="12" aria-hidden="true"><g transform="translate(50 36) rotate(-23)"><circle cx="-17" r="23" stroke="#6241ef"/><circle cx="17" r="23" stroke="#ff9768"/><path d="M-17 -23A23 23 0 0 1 6 0" stroke="#6241ef"/></g></svg>ADX ROOM<span>联机开局包</span></div>
+<div class="flex"><a class="revision @CLASS@" title="本次构建使用的 Git 提交" href="https://github.com/qewqer0/adx-room-clients/tree/@REV@" target="_blank" rel="noreferrer">@STATE@ <code>@REV_SHORT@</code></a><button class="btn" id="help">复制给 AI</button><button class="btn" id="stop">退出</button></div></header>
+<div class="warn" id="live" hidden></div>
+<main>
+<aside>
+<div><div class="kicker" id="kicker">ONLINE PLAY</div>
+<h1 id="title">相隔千里<br><span>一起打歌</span></h1>
+<p id="slogan">你用 ADX，朋友用 MajdataPlay。<br>两边连同一台服务器就能进房。</p></div>
+<div class="orbit" aria-hidden="true"><svg viewBox="0 0 480 310" fill="none">
+<g transform="translate(238 157) rotate(-23)">
+<g stroke="#a89bf8" opacity=".36"><ellipse rx="228" ry="105"/><ellipse rx="251" ry="122"/><ellipse rx="276" ry="142"/><ellipse rx="299" ry="159"/></g>
+<g stroke-width="33"><circle cx="-54" r="72" stroke="#d8fb79"/><circle cx="54" r="72" stroke="#ff996e"/><path d="M-54 -72A72 72 0 0 1 18 0" stroke="#d8fb79"/></g>
+<circle cx="215" cy="-35" r="7" fill="#b4a5fd"/><circle cx="-210" cy="42" r="6" fill="#ff996e"/>
+</g>
+<path d="M127 51Q127 78 154 78Q127 78 127 105Q127 78 100 78Q127 78 127 51Z" fill="#a493ff"/><path d="M358 201Q358 217 374 217Q358 217 358 233Q358 217 342 217Q358 217 358 201Z" fill="#d8fb79"/></svg></div>
+<div class="footnote" id="cloudTip"><b>已经装好联机版了？</b><p>跳过打包，在两部手机上填同一 HTTPS 地址。房主建房，朋友用四位房号加入。</p><button id="how">看开房步骤 ↗</button></div>
+<div class="footnote" id="lanTip" hidden><b>一台电脑就能开服</b><p>两部手机和电脑连同一可信局域网。电脑和启动窗口要保持开启，退出会断开房间。</p><button id="lanHow">看开房步骤 ↗</button></div>
+</aside>
+<article>
+<section id="waiting">
+<nav aria-label="联机方式"><button id="cloud" aria-pressed="true">公网联机</button><button id="lan" aria-pressed="false">局域网</button></nav>
+<div id="cloudBlock" class="serverbox row"><div><div class="step"><span class="index">1</span>让 AI 配置服务器</div><p>先连接你的云服务器，已有服务可跳过。</p></div>
+<button class="copy" id="serverAI">复制开服提示词</button></div>
+<div id="lanBlock" class="group" style="margin:0 0 18px" hidden>
+<label class="step" for="ip"><span class="index">1</span>选择电脑的局域网地址</label>
+<select id="ip"></select><p id="ipHint" class="detail">选电脑连接 Wi-Fi 的 IPv4 地址，避开虚拟网卡。</p></div>
+<div class="step"><span class="index">2</span>选择要打包的安卓客户端</div>
+<div class="choices" aria-label="选择游戏">
+<button class="choice" id="adx" aria-pressed="true"><b>ADX</b><small>@ADX_VERSION@<br>自动下载原版 APK</small></button>
+<button class="choice" id="maj" aria-pressed="false"><b>MajdataPlay</b><small>@MAJ_VERSION@<br>需 Unity 6000.3.17f1</small></button></div>
+<p id="inputInfo" class="detail"></p>
+<div id="majSetup" hidden><div class="row"><strong>需要已激活的 Unity 6000.3.17f1</strong><a href="https://unity.com/releases/editor/whats-new/6000.3.17f1" rel="noreferrer" target="_blank">安装说明 ↗</a></div>
+<p class="detail">解压到 D:\ADX 等英文短路径。在 Unity Hub 勾选 Android Build Support、SDK &amp; NDK Tools、OpenJDK。仅输出 ARM64。</p>
+<label for="unity" id="unityInfo" class="detail">填写 Unity.exe 的完整路径</label><input type="text" id="unity" spellcheck="false" autocomplete="off" placeholder="…\6000.3.17f1\Editor\Unity.exe"></div>
+<div id="originBox" class="group"><label class="step" for="origin"><span class="index">3</span>预填服务器地址 <span class="tiny">可选</span></label>
+<input id="origin" type="url" inputmode="url" spellcheck="false" autocomplete="off" placeholder="https://你的联机域名">
+<p class="detail">留空会生成通用包，可在手机里填写。公开分享请留空。</p></div>
+<label class="terms"><input type="checkbox" id="agree"><span id="terms"></span></label>
+<button class="main" id="begin" disabled>下载原版并构建 ADX →</button><p id="foot" class="tiny"></p>
+</section>
+<section id="building" hidden aria-live="polite">
+<div class="num">正在本机运行 · 请保持窗口开启</div>
+<div class="row"><h2 id="workingTitle">准备联机版</h2><span class="percent" id="count"></span></div>
+<div class="bar"><div id="pct"></div></div><p id="stage"></p>
+<div class="panel"><strong id="busyNote"></strong><p class="detail">初次下载可能需要较长时间。已通过校验的文件会保留，供下次构建复用。</p></div>
+<p class="detail">正在构建时不要关闭黑色启动窗口。需要帮助可点右上角「复制给 AI」。</p>
+</section>
+<section id="ready" hidden aria-live="polite">
+<div class="num ok" id="result"></div><h2>把联机版装到手机</h2>
+<div class="panel"><div class="tiny">从 output 文件夹取出</div><b id="apk"></b>
+<p class="detail">用数据线或自己的文件传输工具发到对应安卓手机。房主可另取练习曲 TwinBeat.zip。</p></div>
+<p id="after"></p><p class="warn" id="changed" hidden></p>
+<details><summary>查看安装包 SHA-256</summary><div id="digest"></div></details>
+<button class="main space" id="open">打开 output 文件夹 ↗</button>
+<button class="sub next" id="another">再打包另一个客户端</button>
+<p class="detail">已有同包名应用且签名不同，请先备份，避免直接卸载。不要分享 run 文件夹。</p>
+</section>
+<section id="error" hidden><div class="num">需要检查</div><h2>这一步没有完成</h2>
+<p class="warn" id="reason"></p><p class="detail">点击「复制给 AI」可以带上出错的步骤名称。请勿直接发送完整日志、密钥或账号信息。</p>
+<button id="retry" class="main space">返回检查设置</button></section>
+<section id="off" hidden><h2>已断开启动窗口</h2><p>如果要继续，重新双击 START.cmd。若在本机开服，确认黑色窗口是否仍在运行。</p></section>
+</article></main>
+<footer><div class="flex"><a href="https://github.com/qewqer0/adx-room-clients/tree/@REV@" target="_blank" rel="noreferrer">本次客户端源码</a><a href="@MAJ_SOURCE@" target="_blank" rel="noreferrer">Maj 完整源码</a><a href="https://github.com/qewqer0/adx-room-server/tree/@SERVER_REV@" target="_blank" rel="noreferrer">服务端源码</a><a href="https://www.aliyun.com/activity/ecs/99program" target="_blank" rel="noreferrer">阿里云活动 ↗</a></div><span>Windows x64 · 只在本机打包 · 非官方联机版</span></footer>
+</div>
+<dialog id="copybox"><div class="row"><h2 id="copyTitle">把这段话发给 AI</h2><button class="btn" id="close">关闭</button></div>
+<p id="copyDesc"></p><textarea readonly id="prompt" aria-label="提示词"></textarea>
+<div class="row space"><span id="copystatus" role="status"></span><button class="copy" id="copyagain">再复制一次</button></div>
+<div id="aiLinks"><a rel="noreferrer" target="_blank" href="https://chat.deepseek.com/">打开 DeepSeek ↗</a><a rel="noreferrer" target="_blank" href="https://help.aliyun.com/zh/ecs/user-guide/connect-to-a-linux-instance-by-using-a-password-or-key">Workbench 登录说明 ↗</a><a rel="noreferrer" target="_blank" href="https://help.aliyun.com/zh/dns/pubz-add-website-parsing">域名解析步骤 ↗</a></div></dialog>
+<dialog id="howbox"><div class="row"><h2>从安装到开局</h2><button class="btn" id="howclose">关闭</button></div>
+<p><b>1　选同一台服务器</b><br>两边进曲库，点右上角「联机」。ADX 点「设置 → 服务器配置 → 应用」，Maj 在首行填写。两部手机必须用同一个 HTTPS 地址。</p>
+<p><b>2　ADX 房主选一首歌</b><br>把 TwinBeat.zip 原样放进手机内部存储 data/ADX/import。允许访问文件后，选 Twin Beat，游客进入大厅，创建固定房主房间。告诉朋友四位房号和房间密码。</p>
+<p><b>3　Maj 朋友加入</b><br>填写不同昵称、房号和相同房间密码，点「加入房间」。房主点「使用当前选曲」。收谱完成后，两边准备，房主点「开始本轮」。</p>
+<button class="main" id="got">知道了</button></dialog>
+<style>#howbox{border:0;border-radius:21px;color:var(--ink);width:min(570px,92vw);padding:28px}#howbox p{margin:18px 0}#howbox::backdrop{background:#1e143bbb}#howbox h2{font-size:24px;margin:0}</style>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+let mode='cloud',game='adx',state={},loaded=false,working=false,online=true,fails=0
+const post=(url,data={})=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}).then(r=>{if(!r.ok)throw Error('请求未完成');return r.json()})
+const api=url=>fetch(url,{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('服务未响应');return r})
+const clientName=()=>game==='adx'?'ADX':'MajdataPlay'
+function showPane(key){
+ for(let p of ['waiting','building','ready','error','off'])$(p).hidden=p!==key
+}
+function press(key,on){$(key).setAttribute('aria-pressed',String(on))}
+function active(){
+ $('begin').disabled=!loaded||working||!online||!$('agree').checked||(mode==='lan'&&!$('ip').value)||(game==='maj'&&!$('unity').value.trim())
+}
+function info(){
+ let tip=game==='adx'?(state.files?'检测到 input 中的 APK，构建前会核对版本。':'自动核对 SHA-256，也可将对应的原版 APK 放到 input。'):(state.hasMaj?'优先使用 input/Maj-source.zip，构建前会核对版本。':'自动核对原版文件，支持 input/Maj-source.zip 备用包。')
+ $('inputInfo').textContent=tip
+ $('live').hidden=!state.lanIP
+ $('live').textContent='局域网服务运行中 · '+(state.lanIP||'')+'  ·  退出将断开本机房间。'
+}
+function choose(m,c,clear=true){
+ mode=m;game=c
+ let cloud=m==='cloud',maj=c==='maj'
+ press('cloud',cloud);press('lan',!cloud);press('maj',maj);press('adx',!maj)
+ for(const id of ['cloudTip','cloudBlock','originBox'])$(id).hidden=!cloud
+ for(const id of ['lanTip','lanBlock'])$(id).hidden=cloud
+ $('kicker').textContent=cloud?'ONLINE PLAY':'LOCAL PLAY'
+ $('title').innerHTML=cloud?'相隔千里<br><span>一起打歌</span>':'同一张网<br><span>一起打歌</span>'
+ $('slogan').innerHTML=cloud?'你用 ADX，朋友用 MajdataPlay。<br>两边连同一台服务器就能进房。':'用电脑开一间房。<br>两部安卓手机连接同一局域网。'
+ $('majSetup').hidden=!maj
+ let link=maj?'<a href="https://unity.com/legal/terms-of-service" target="_blank" rel="noreferrer">Unity 条款</a> 和 ':''
+ $('terms').innerHTML='我已阅读并同意 '+link+'<a href="https://developer.android.com/studio/terms" target="_blank" rel="noreferrer">Android SDK 许可条款</a>，允许获取原版和依赖'+(cloud?'并在本机打包。':'并在这个可信局域网开服。')
+ if(clear)$('agree').checked=false
+ $('begin').textContent=cloud?'下载原版并构建 '+clientName()+'  →':'开始构建并开服  →'
+ $('foot').textContent=maj?'建议预留 25 GB 构建空间 · Unity 安装空间另计':'预留 6 GB · 首次约下载 1.2 GB · 已验证资源可复用'
+ info();active()
+}
+async function refresh(){
+ if(!online)return
+ try{
+  const s=await (await api('state')).json()
+  fails=0;state=s
+  if(!loaded){
+   loaded=true
+   $('ip').replaceChildren(...s.ips.map(a=>new Option(a+(s.names[a]?' · '+s.names[a]:''),a)))
+   if(!s.ips.length)$('ipHint').textContent='未发现局域网地址，请连好 Wi-Fi 再启动。公网打包不需要选网卡。'
+   if(s.unity){
+    $('unity').value=s.unity
+    $('unityInfo').textContent='已找到 Android 模块，可检查下面的路径'
+   }
+   choose(s.mode||mode,s.client||game,false)
+  }
+  if(!online)return
+  info()
+  working=!['waiting','error','ready'].includes(s.phase)
+  if(s.phase==='waiting')showPane('waiting')
+  else if(s.phase==='ready'){
+    $('result').textContent=(s.cached?'复用已验证文件  ·  ':'')+s.detail
+    $('apk').textContent=s.filename
+    $('after').textContent=s.mode==='lan'?'在手机「联机」里使用本机地址 '+s.origin+'。电脑和启动窗口要保持开启。':s.origin?'已预填 '+s.origin+' 。安装后检查两边使用同一地址，升级时可能保留旧配置。':'这是通用包。进入「联机」，把示例地址换成 AI 验证通过的 HTTPS 地址。'
+    $('digest').textContent=s.digest;$('changed').hidden=!s.changed
+    $('changed').textContent=s.client==='maj'?'本机地址或证书已变化。请在 Maj 的联机界面更新地址，核对证书后再连接。':'局域网地址或证书已变化。请在 ADX 联机设置里导入新的 adx-server.json 并点击应用。'
+    showPane('ready')
+  }else if(s.phase==='error'){
+    $('reason').textContent=s.detail;showPane('error')
+  }else{
+    $('workingTitle').textContent='正在准备 '+(s.client==='maj'?'MajdataPlay':'ADX')
+    $('pct').style.width=s.progress+'%';$('count').textContent=s.progress+'%';$('stage').textContent=s.detail
+    const clock=Math.floor(s.elapsed/60)+' 分 '+String(s.elapsed%60).padStart(2,'0')+' 秒'
+    $('busyNote').textContent='已用时 '+clock+'  ·  '+(s.mode==='cloud'?'只构建客户端，不会操作云服务器。':'请保持电脑联网，等待本机双人连接自检。')
+    showPane('building')
+  }
+  active()
+ }catch(e){if(++fails>=4)offline()}
+}
+function offline(){online=false;showPane('off');$('stop').disabled=true;$('help').disabled=true;$('live').hidden=true}
+async function clipboard(){
+ let ok=false
+ try{await navigator.clipboard.writeText($('prompt').value);ok=true}catch(e){
+  $('prompt').focus();$('prompt').select()
+  try{ok=document.execCommand('copy')}catch(e){}
+ }
+ $('copystatus').textContent=ok?'已复制，可以粘贴了':'已选中文本，请按 Ctrl + C'
+}
+async function help(server){
+ $('copyTitle').textContent=server?'把开服提示词发给 AI':'让 AI 带你操作'
+ $('copyDesc').textContent=server?'已授权终端的 AI 可以直接配置。使用 DeepSeek 网页版时，把它给出的命令分步粘贴到 Workbench。密码和私钥留在自己手中。':'复制内容只包含通用步骤和所选模式。请勿发送密钥、完整日志或安装包。'
+ try{
+  let text=await (await api(server?'ai':'helper')).text()
+  if(!server)text='我选择了'+(mode==='lan'?'局域网':'公网联机')+'和 '+clientName()+'。'+(state.phase==='error'?'暂停步骤为 '+(state.code||'检查配置')+'。':'')+'\n\n'+text
+  $('prompt').value=text
+  $('copybox').showModal();await clipboard()
+ }catch(e){$('copyTitle').textContent='打开同目录的提示词文件';$('prompt').value=server?'服务器交给AI.txt':'复制给AI.txt';$('copystatus').textContent='请手动复制文件内容';if(!$('copybox').open)$('copybox').showModal()}
+}
+$('close').onclick=()=>$('copybox').close();$('copyagain').onclick=clipboard
+$('serverAI').onclick=()=>help(true);$('help').onclick=()=>help(false)
+$('how').onclick=$('lanHow').onclick=()=>$('howbox').showModal()
+$('howclose').onclick=$('got').onclick=()=>$('howbox').close()
+for(const id of ['cloud','lan'])$(id).onclick=()=>choose(id,game,id!==mode)
+for(const id of ['adx','maj'])$(id).onclick=()=>choose(mode,id,id!==game)
+for(const id of ['ip','agree'])$(id).oninput=active
+$('unity').oninput=()=>{
+ $('unityInfo').textContent=$('unity').value.trim()?'构建前将核对版本与模块':'填写 Unity.exe 的完整路径'
+ active()
+}
+$('begin').onclick=async()=>{
+ if($('begin').disabled)return
+ working=true;active()
+ try{
+  await post('begin',{mode:mode,client:game,address:mode==='cloud'?$('origin').value.trim():'',unity:game==='maj'?$('unity').value.trim():'',ip:mode==='lan'?$('ip').value:'',agree:$('agree').checked})
+  await refresh()
+ }catch(e){working=false;active();await refresh()}
+}
+$('another').onclick=$('retry').onclick=async e=>{
+ let other=e.currentTarget.id==='another'
+ await post('reset');choose(mode,other?(game==='maj'?'adx':'maj'):game);await refresh()
+}
+$('stop').onclick=async()=>{
+ if((working||state.lanIP)&&!confirm('退出将停止本机正在进行的构建和局域网服务。确认退出？'))return
+ try{await post('stop')}finally{offline()}
+}
+$('open').onclick=()=>post('open')
+async function loop(){await refresh();if(online)setTimeout(loop,900)}
+loop()
+</script>
+</body>
+</html>

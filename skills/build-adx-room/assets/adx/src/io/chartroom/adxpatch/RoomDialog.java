@@ -108,6 +108,50 @@ final class RoomDialog {
     private long backgroundSince;
     private int awaitingResult;
     private int startedRound;
+    private int observedIntroMs;
+    private int introSamples;
+    private int timingChecks;
+    private boolean skipCalibration;
+    private long lastSampleTime;
+    private double lastSongTime;
+
+    // Estimate only the device intro in the first few seconds of actual, unpaused 1x playback.
+    private void learnIntro(OriginalTelemetry sample, long now) {
+        if (skipCalibration || client == null || !client.isCloud() || startedAt <= 0 || introSamples >= 3) return;
+        if (timingChecks++ < 3) Log.d("AdxRoomSync", "progressMs=" + sample.elapsedSeconds * 1000
+                + " elapsedMs=" + (now - startedAt) + " paused=" + sample.paused);
+        if (sample.paused && introSamples == 0) return;
+        if (sample.finished || sample.paused || !resumed || now - startedAt > 14000L) {
+            skipCalibration = true;
+            return;
+        }
+        double position = sample.elapsedSeconds;
+        if (!Double.isFinite(position) || position < 0.1 || position > 9.0 || now - lastSampleTime < 200) return;
+        int delay = (int)(now - startedAt - Math.round(position * 1000.0));
+        if (introSamples == 0) Log.i("AdxRoomSync", "firstClockMs=" + Math.round(position * 1000.0)
+                + " sinceLaunchMs=" + (now - startedAt) + " estimateMs=" + delay);
+        if (delay < 2000 || delay > 6500) {
+            skipCalibration = true;
+            return;
+        }
+        if (introSamples > 0) {
+            double drift = (position - lastSongTime) * 1000.0 - (now - lastSampleTime);
+            if (Math.abs(drift) > 120 || Math.abs(delay - observedIntroMs) > 130) {
+                skipCalibration = true;
+                return;
+            }
+        }
+        lastSampleTime = now;
+        lastSongTime = position;
+        observedIntroMs = (observedIntroMs * introSamples + delay) / (introSamples + 1);
+        if (++introSamples == 3) {
+            int prior = preferences.getInt("cloudIntroMs", 4050);
+            int next = Math.max(2400, Math.min(6000, prior + Math.max(-650,
+                    Math.min(650, (observedIntroMs - prior) * 2 / 3))));
+            preferences.edit().putInt("cloudIntroMs", next).apply();
+            Log.i("AdxRoomSync", "measuredIntroMs=" + observedIntroMs + " nextIntroMs=" + next);
+        }
+    }
     private int loadedRound;
     private int shownDrawRound;
     private int drawUploadAttempt;
@@ -138,9 +182,6 @@ final class RoomDialog {
         library = new RoomLibrary(activity);
         profiles = new RoomServerProfiles(activity, readDefaults());
         String previous = preferences.getString("address", RoomServerProfiles.SELF_HOST);
-        if (RoomServerProfiles.MAJDATA.equals(previous) && !preferences.contains("room")) {
-            previous = RoomServerProfiles.SELF_HOST;
-        }
         server = profiles.current(previous, preferences.getString("pin", ""));
         uiUpdates = new RoomUiUpdates(activity);
         roomUi = uiUpdates.cached(uiSource(server));
@@ -314,9 +355,37 @@ final class RoomDialog {
         chatPreview = null;
     }
 
+    private Button presetButton(String title, String address) {
+        boolean current = server.address.equals(address) && server.pin.isEmpty();
+        Button choice = button(current ? title + " · 当前" : title, () -> {
+            if (current || busy || client != null || room != null || preferences.contains("room")) return;
+            RoomServerProfiles.Profile target = profiles.fromAddress(address, "");
+            profiles.remember(target);
+            useServer(target);
+            backToEntrance();
+            checkRoomUi(false);
+        }, current);
+        choice.setAllCaps(false);
+        choice.setTextSize(14);
+        return choice;
+    }
+
     private void renderEntrance() {
         RoomLibrary.Session existing = library.session(server.address, server.pin);
         header(existing == null ? "联机登录" : existing.username(), existing != null);
+        boolean first = profiles.visible(RoomServerProfiles.SELF_HOST);
+        boolean second = profiles.visible(RoomServerProfiles.MAJDATA);
+        if (first && second) {
+            row(presetButton("阿里云", RoomServerProfiles.SELF_HOST),
+                    presetButton("Cloudflare", RoomServerProfiles.MAJDATA));
+        } else if (first || second) {
+            RoomStyle.add(body, first ? presetButton("阿里云", RoomServerProfiles.SELF_HOST)
+                    : presetButton("Cloudflare", RoomServerProfiles.MAJDATA), 6);
+        }
+        if (!((first && RoomServerProfiles.SELF_HOST.equals(server.address)
+                || second && RoomServerProfiles.MAJDATA.equals(server.address)) && server.pin.isEmpty())) {
+            RoomStyle.add(body, label("当前服务器  " + server.address, 13, RoomStyle.MUTED), 6);
+        }
         if (existing == null) {
             EditText username = field("账号", "");
             EditText password = field("密码", "");
@@ -335,6 +404,8 @@ final class RoomDialog {
         }
         row(button("注册", () -> library.showAccount(server.address, server.pin, true, () -> {})),
                 button("游客进入", this::promptGuest));
+        RoomStyle.add(body, existing == null ? button("忘记密码", library::passwordHelp)
+                : button("修改密码", () -> library.changePassword(server.address, server.pin, this::backToEntrance)), 6);
     }
 
     private void header(String name, boolean switching) {
@@ -363,7 +434,7 @@ final class RoomDialog {
     }
 
     private void settings() {
-        String[] labels = {"服务器配置", "扫描导入目录并刷新", "查看曲库"};
+        String[] labels = {"服务器配置", "沿用官方版数据", "导入官方谱面", "扫描导入目录并刷新", "查看曲库", "修改密码"};
         new AlertDialog.Builder(activity, THEME).setTitle(server.name)
                 .setItems(labels, (dialog, which) -> {
                     switch (which) {
@@ -373,10 +444,15 @@ final class RoomDialog {
                                 backToEntrance();
                                 nextUiCheckAt = 0;
                                 checkRoomUi(false);
-                            });
+                            }, this::render);
                             break;
-                        case 1: activity.scanImportedCharts(true); break;
-                        case 2:
+                        case 1: activity.showOfficialData(); break;
+                        case 2: activity.importOfficialCharts(); break;
+                        case 3: activity.scanImportedCharts(true); break;
+                        case 5:
+                            library.changePassword(server.address, server.pin, this::backToEntrance);
+                            break;
+                        case 4:
                             if (library.session(server.address, server.pin) != null) library.showCatalog(server.address, server.pin, null);
                             else library.showAccount(server.address, server.pin, false,
                                     () -> library.showCatalog(server.address, server.pin, null));
@@ -456,6 +532,10 @@ final class RoomDialog {
         RoomStyle.add(controls, button("输入房间号加入", () -> roomForm(false)), 8);
         RoomStyle.add(controls, button("创建房间", () -> roomForm(true)), 8);
         RoomStyle.add(controls, button("刷新列表", () -> discover(list, join)), 8);
+        RoomStyle.add(controls, button("提交当前谱面审核",
+                () -> library.reviewSelection(server.address, server.pin)), 12);
+        RoomStyle.add(controls, button("我的上传审核",
+                () -> library.openReviews(server.address, server.pin)), 6);
         list.post(() -> {
             if (list.isAttachedToWindow() && room == null && !busy) discover(list, join);
         });
@@ -467,12 +547,16 @@ final class RoomDialog {
         form.setPadding(dp(20), dp(8), dp(20), 0);
         EditText code = new EditText(activity);
         if (!create) {
+            code.setTextColor(RoomStyle.TEXT);
+            code.setHintTextColor(RoomStyle.MUTED);
             code.setHint("四位房间号");
             code.setInputType(InputType.TYPE_CLASS_NUMBER);
             code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
             form.addView(code);
         }
         EditText password = new EditText(activity);
+        password.setTextColor(RoomStyle.TEXT);
+        password.setHintTextColor(RoomStyle.MUTED);
         password.setHint("房间密码（可选）");
         password.setSingleLine(true);
         password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -874,12 +958,17 @@ final class RoomDialog {
                 mainActions.add(start);
             }
         } else if ("loading".equals(room.optString("phase"))) {
-            body.addView(label("正在等待本轮玩家加载谱面", 13, RoomStyle.MUTED));
+            JSONObject mine = localPlayer();
+            boolean confirmed = mine != null && mine.optBoolean("loaded");
+            String waiting = !inRound() ? "本轮正在加载，请等待下一轮"
+                    : confirmed ? "本机已就绪，等待队友加载完成后倒计时"
+                    : preparing ? "正在切换到本轮谱面和难度" : "正在确认本机谱面并通知服务器";
+            body.addView(label(waiting, 13, RoomStyle.MUTED));
             if (randomRoom() && inRound() && !busy && !preparing && readySelection() == null) {
                 mainActions.add(button("重试加载", this::retryDrawLoading));
             }
         } else if ("scheduled".equals(room.optString("phase"))) {
-            body.addView(label("即将同步开局", 13, RoomStyle.MUTED));
+            body.addView(label("即将进入游戏，音乐会按房间时间开始", 13, RoomStyle.MUTED));
         } else if ("results".equals(room.optString("phase"))) {
             mainActions.add(button("本轮排行榜", () -> scoreboard.show(room), true));
             if (client.isCloud() ? canReturn() : host()) {
@@ -949,6 +1038,8 @@ final class RoomDialog {
         List<String> labels = new ArrayList<>();
         List<Runnable> commands = new ArrayList<>();
         if (lobby()) {
+            labels.add("导入官方谱面");
+            commands.add(activity::importOfficialCharts);
             if (host() && roomControls()) {
                 labels.add("转让房主");
                 commands.add(this::chooseHost);
@@ -1072,12 +1163,21 @@ final class RoomDialog {
         String auth = token;
         DownloadProgress download = new DownloadProgress();
         String title = pick.song.optString("title");
-        download.begin(title, "正在获取提名谱面");
+        download.begin(title, "正在获取在线谱面信息");
         receiving = download;
         submitTransfer("", () -> {
-            File folder = library.obtain(pick, download);
-            download.status("正在校验提名");
-            return nominateFolder(target, route, auth, folder, "", pick.difficulty, title);
+            JSONObject meta = library.nomination(pick);
+            String hash = meta.getString("roomHash");
+            JSONObject sources = localDrawSources();
+            String id = hash + ":" + pick.difficulty;
+            sources.remove(id);
+            while (sources.length() >= 8) sources.remove(sources.keys().next());
+            sources.put(id, new JSONObject().put("librarySource", meta.getString("source")));
+            preferences.edit().putString("randomSources", sources.toString()).apply();
+            JSONObject payload = new JSONObject().put("chartHash", hash).put("title", title)
+                    .put("difficulty", pick.difficulty);
+            if (meta.has("thumbnail")) payload.put("thumbnail", meta.get("thumbnail"));
+            return callRoom(target, route, auth, payload);
         }, this::applyMutation);
     }
 
@@ -1114,6 +1214,14 @@ final class RoomDialog {
         if (source == null) {
             setStatus("此设备上没有中签谱面的提名记录，请回到提名时使用的设备。");
             render();
+            return;
+        }
+        if (source.has("librarySource")) {
+            RoomClient target = client;
+            String roomCode = code;
+            String auth = token;
+            submitTransfer("服务器正在从谱库取出中签曲目…", () -> target.selectLibrary(roomCode,
+                    auth, round, hash, difficulty, source.getString("librarySource")), this::applyMutation);
             return;
         }
         File folder = new File(source.optString("folder"));
@@ -1242,42 +1350,36 @@ final class RoomDialog {
     }
 
     private void publishLibraryChart(RoomLibrary.Pick pick) {
-        if (busy || closed || client == null || !host() || !lobby()) return;
+        if (busy || closed || client == null || !client.isCloud() || !host() || !lobby()) return;
         RoomClient target = client;
         String auth = token;
         String roomCode = code;
-        Publication progress = new Publication();
-        DownloadProgress download = new DownloadProgress();
-        download.begin(pick.song.optString("title"), "正在连接谱库");
+        DownloadProgress task = new DownloadProgress();
+        task.begin(pick.song.optString("title"), "正在核对在线谱面");
         publishing = true;
-        receiving = download;
+        receiving = task;
         submitTransfer("", () -> {
-            File folder = library.obtain(pick, download);
-            progress.report(RoomClient.PublishStage.PACKING, 0, 0);
-            main.post(() -> {
-                if (closed || receiving != download) return;
-                receiving = null;
-                publication = progress;
-                render();
-            });
-            CloudChartPackage chart = CloudChartPackage.fromFolder(folder, "");
-            JSONObject next = target.publishCloud(roomCode, auth, chart, pick.difficulty, progress);
-            return new LibraryPublication(next, folder.getCanonicalPath());
-        }, result -> {
+            JSONObject meta = library.identity(pick, true);
+            task.status("服务器正在从谱库取谱，无需手机上传");
+            JSONObject next = target.selectLibrary(roomCode, auth, 0, meta.getString("roomHash"),
+                    pick.difficulty, meta.getString("source"));
+            JSONObject selected = next.optJSONObject("song");
+            String expected = meta.getString("chartSha256") + ":" + meta.getString("musicSha256");
+            if (selected == null || !expected.equals(selected.optString("identity"))) {
+                throw new java.io.IOException("谱库内容已变化，请刷新后重新选曲");
+            }
+            return next;
+        }, next -> {
             publishedSelection = null;
             publishedHash = null;
             publishing = false;
-            publication = null;
             boolean queue = readyQueued;
             readyQueued = false;
-            update(result.room);
-            String hash = result.room.optJSONObject("song").optString("id");
-            finishDownload(hash, result.folder, false);
-            setStatus("在线谱库选曲已发布");
-            if (queue) {
-                readyAfterPrepare = true;
-                prepareDownloadedSelection();
-            }
+            applyMutation(next);
+            // The room already has the chart. Other players can start fetching immediately.
+            if (client != target || !lobby() || !next.optString("chartId").equals(room.optString("chartId"))) return;
+            readyAfterPrepare = queue;
+            download(queue);
         });
     }
 
@@ -1401,7 +1503,7 @@ final class RoomDialog {
         if (client == null || room == null || !lobby()) return;
         if (publishing && host()) {
             readyQueued = !readyQueued;
-            setStatus(readyQueued ? "传完后自动准备" : "已取消准备排队");
+            setStatus(readyQueued ? "谱包就绪后自动准备" : "已取消准备排队");
             render();
             return;
         }
@@ -1607,7 +1709,11 @@ final class RoomDialog {
         terminalAt = lastGameplayAt = 0;
         lastScore = null;
         observedGameplay = postedTerminal = false;
+        introSamples = observedIntroMs = timingChecks = 0;
+        lastSampleTime = 0;
+        skipCalibration = false;
         if (selection != null && selection.startGame()) {
+            Log.i("AdxRoomSync", "native launch accepted round=" + startedRound);
             OriginalSelection.blockRoundRestart(true);
             awaitingResult = startedRound;
             startedAt = SystemClock.elapsedRealtime();
@@ -1616,9 +1722,10 @@ final class RoomDialog {
             return;
         }
         String failure = inForeground ? "未能开局，请确认原版停在房间曲目的选曲页。"
+                : resumed ? "同步信号到达过晚，已错过开局。建议检查网络，回房重试。"
                 : "游戏不在前台，已错过本轮开局。";
         setStatus(failure);
-        if (inForeground) Toast.makeText(activity, failure, Toast.LENGTH_LONG).show();
+        if (resumed) Toast.makeText(activity, failure, Toast.LENGTH_LONG).show();
         startedAt = 0;
         schedulePoll(500);
     }
@@ -1743,7 +1850,7 @@ final class RoomDialog {
             setStatus("已刷新并选中房间谱面和难度");
             if (send) sendReady(true);
             if (reopen) show();
-            if (randomRoom()) schedulePoll(0);
+            if (randomRoom() || "loading".equals(room.optString("phase"))) schedulePoll(0);
             return;
         }
         if (SystemClock.elapsedRealtime() >= prepareUntil) {
@@ -1881,6 +1988,9 @@ final class RoomDialog {
                     if (!closed && client == target && expired(error)) clearRoom("房间已失效，请重新创建或加入");
                     else {
                         if (!closed && client == target && target.isCloud()) {
+                            if (room != null && "loading".equals(room.optString("phase"))) {
+                                setStatus("网络波动，正在重连并确认本轮开局…");
+                            }
                             // Resend the latest progress if the socket reconnects before completion.
                             lastScore = null;
                         }
@@ -1892,6 +2002,8 @@ final class RoomDialog {
     }
 
     private long pollInterval() {
+        if (room != null && "loading".equals(room.optString("phase")) && resumed
+                && ready() && inRound() && loadedRound != room.optInt("round") && !preparing && !busy) return 120;
         return room != null && ("drawing".equals(room.optString("phase")) ||
                 "loading".equals(room.optString("phase")) || "scheduled".equals(room.optString("phase"))
                 || "playing".equals(room.optString("phase"))) ? 650 : POLL_INTERVAL;
@@ -1906,7 +2018,8 @@ final class RoomDialog {
         }
         try {
             return new JSONObject().put("round", room.optInt("round")).put("chartId", room.optString("chartId"))
-                    .put("leadInMs", 0);
+                    .put("leadInMs", client.isCloud()
+                            ? countdown.reserve(room.optInt("round"), preferences.getInt("cloudIntroMs", 4050)) : 0);
         } catch (org.json.JSONException error) {
             return null;
         }
@@ -2009,6 +2122,7 @@ final class RoomDialog {
             if (terminalAt == 0) terminalAt = now;
         } else if (sample != null && sample.generation != telemetryBaseline) {
             activeGeneration = sample.generation;
+            learnIntro(sample, now);
             observedGameplay = true;
             lastGameplayAt = now;
             try { score = client.isCloud() ? sample.cloudScore() : sample.score(); }

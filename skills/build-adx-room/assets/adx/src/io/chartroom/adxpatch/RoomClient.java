@@ -15,6 +15,7 @@ import java.security.MessageDigest;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
@@ -39,7 +40,7 @@ final class RoomClient {
     private volatile boolean closed;
 
     RoomClient(String address, String fingerprint) throws Exception {
-        this(address, fingerprint, 5000, 12000);
+        this(address, fingerprint, 15000, 18000);
     }
 
     RoomClient(String address, String fingerprint, int connectTimeout, int readTimeout) throws Exception {
@@ -138,6 +139,25 @@ final class RoomClient {
         return jsonRequest(path, token, payload, "application/zip", Integer.toString(difficulty), cover, null, progress);
     }
 
+    /** Select directly from the server library. Never send a local ZIP for this action. */
+    JSONObject selectLibrary(String code, String token, int round, String hash, int difficulty,
+            String source) throws Exception {
+        if (difficulty < 1 || difficulty > 7 || !hash.matches("[a-f0-9]{64}")
+                || !("server".equals(source) || "pc".equals(source))) {
+            throw new IOException("无效的服务器选曲信息");
+        }
+        JSONObject request = new JSONObject().put("chartHash", hash).put("difficulty", difficulty)
+                .put("librarySource", source);
+        if (round > 0) request.put("round", round);
+        JSONObject selected = json("/api/room/" + code + "/check", token, request);
+        JSONObject song = selected.optJSONObject("song");
+        if (song == null || selected.optString("chartId").isEmpty()
+                || !hash.equals(song.optString("chartHash")) || difficulty != song.optInt("difficulty", -1)) {
+            throw new IOException("服务器暂时取不到该谱包，请检查谱库是否在线后重试。未从手机上传。");
+        }
+        return selected;
+    }
+
     JSONObject publishCloud(String code, String token, CloudChartPackage chart, int difficulty,
             PublishProgress progress) throws Exception {
         if (difficulty < 1 || difficulty > 7) throw new IOException("云房间仅支持 Simai 的 1 至 7 号难度");
@@ -204,6 +224,14 @@ final class RoomClient {
         HttpsURLConnection connection = connect(path, token);
         try {
             if (progress != null) connection.setReadTimeout(UPLOAD_RESPONSE_TIMEOUT);
+            if (path.startsWith(RECEIPTS)) {
+                connection.setConnectTimeout(2500);
+                connection.setReadTimeout(3000);
+            }
+            if (path.endsWith("/check") && payload != null &&
+                    new JSONObject(new String(payload, StandardCharsets.UTF_8)).has("librarySource")) {
+                connection.setReadTimeout(125000);
+            }
             if (session != null) {
                 connection.setRequestProperty("Authorization", "Bearer " + session);
                 if ("application/zip".equals(contentType)) connection.setReadTimeout(UPLOAD_RESPONSE_TIMEOUT);
@@ -257,29 +285,152 @@ final class RoomClient {
 
     File download(String path, String token, String hash, File cache, DownloadProgress progress) throws Exception {
         if (!hash.matches("[a-f0-9]{64}")) throw new IOException("谱包指纹无效");
-        return download(path, token, hash, cache, null, progress);
+        HttpsURLConnection connection = connect(path, token);
+        try {
+            connection.setRequestProperty("X-Chart-Package", hash);
+            checkResponse(connection);
+            return receive(connection, cache, progress, -1, hash, true, null);
+        } finally {
+            connection.disconnect();
+        }
     }
 
-    File downloadLibrary(String path, String session, File cache, DownloadProgress progress) throws Exception {
-        return download(path, null, null, cache, session, progress);
+    private static final String MIRROR_ORIGIN = "https://mirror.example.org";
+    private static final String ARCHIVE_PATH = "/api/library/archive";
+    private static final String RECEIPTS = "/api/library/charts/download-receipt/";
+
+    static boolean signedTarget(String kind, String address) {
+        try {
+            URI url = new URI(address);
+            if (!"https".equalsIgnoreCase(url.getScheme()) || url.getHost() == null
+                    || url.getRawUserInfo() != null || url.getRawFragment() != null
+                    || url.getPort() != -1 && url.getPort() != 443) return false;
+            if ("oss".equals(kind)) {
+                return url.getHost().toLowerCase(Locale.ROOT).endsWith(".oss-cn-shanghai.aliyuncs.com")
+                        && url.getRawQuery() != null && !url.getRawQuery().isEmpty();
+            }
+            return ("mirror".equals(kind) && (MIRROR_ORIGIN + ARCHIVE_PATH).equals(address))
+                    || ("cloudflare".equals(kind) && (RoomServerProfiles.MAJDATA + ARCHIVE_PATH).equals(address));
+        } catch (Exception invalid) {
+            return false;
+        }
     }
 
-    private File download(String path, String token, String hash, File cache, String session, DownloadProgress progress) throws Exception {
+    private JSONObject plan(String path, String session) throws Exception {
+        checkCancelled();
+        try {
+            return account(path, session, null);
+        } catch (HttpError error) {
+            if (error.status == 401 || error.status == 403 || error.status == 429) throw error;
+        } catch (Exception unavailable) {
+            checkCancelled();
+        }
+        return null;
+    }
+
+    private void confirm(String receipt, String kind, String session) {
+        if (!receipt.matches("[a-f0-9-]{36}")) return;
+        String suffix = "oss".equals(kind) ? "" : "?route=" + kind;
+        try {
+            account(RECEIPTS + receipt + suffix, session, new JSONObject());
+        } catch (Exception ignored) {
+            // A lost receipt must never cause another download.
+        }
+    }
+
+    static void checkStopped(AtomicBoolean stop) throws InterruptedIOException {
+        checkCancelled();
+        if (stop != null && stop.get()) throw new InterruptedIOException("已停止下载");
+    }
+
+    File downloadLibrary(String path, String session, File cache, DownloadProgress progress, long expected,
+            AtomicBoolean stop) throws Exception {
+        checkStopped(stop);
+        if (expected > MAX_PACKAGE) throw new IOException("谱包超过 24 MiB");
+        String transfer = path.replace("/download?", "/transfer?");
+        JSONObject ticket = plan(transfer + "&route=auto", session);
+        String digest = ticket == null ? "" : ticket.optString("sha256");
+        boolean known = RoomServerProfiles.SELF_HOST.equals(origin) || RoomServerProfiles.MAJDATA.equals(origin);
+        for (String kind : new String[]{"mirror", "cloudflare", "oss"}) {
+            checkStopped(stop);
+            boolean oss = "oss".equals(kind);
+            if (oss && (ticket == null || "routes".equals(ticket.optString("mode")))) {
+                ticket = plan(transfer, session);
+                checkStopped(stop);
+            }
+            if (ticket == null || !known && !oss) continue;
+            long length = ticket.optLong("bytes", -1);
+            if (length < 1 || length > MAX_PACKAGE || expected > 0 && length != expected) continue;
+            JSONObject route = oss ? ticket : null;
+            if (!oss && "routes".equals(ticket.optString("mode")) && digest.matches("[a-f0-9]{64}")) {
+                org.json.JSONArray routes = ticket.optJSONArray("routes");
+                for (int i = 0; routes != null && i < Math.min(4, routes.length()); i++) {
+                    JSONObject candidate = routes.optJSONObject(i);
+                    if (candidate != null && kind.equals(candidate.optString("mode"))) {
+                        route = candidate;
+                        break;
+                    }
+                }
+            }
+            if (route == null || !kind.equals(route.optString("mode"))) continue;
+            String endpoint = route.optString("url");
+            if (!signedTarget(kind, endpoint)) continue;
+            String grant = route.optString("grant");
+            if (!oss && (!grant.startsWith("v1.") || grant.length() > 320)) continue;
+            if (digest.isEmpty()) digest = ticket.optString("sha256", "");
+            if (!digest.isEmpty() && !digest.matches("[0-9a-f]{64}")) continue;
+            HttpsURLConnection connection = null;
+            try {
+                progress.status("正在连接" + (oss ? " OSS" : "mirror".equals(kind) ? "谱库镜像" : " Cloudflare"));
+                connection = (HttpsURLConnection) new URL(endpoint).openConnection();
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(8500);
+                connection.setReadTimeout(15000);
+                connection.setUseCaches(false);
+                connection.setRequestProperty("Accept-Encoding", "identity");
+                if (!oss) {
+                    byte[] content = grant.getBytes(StandardCharsets.US_ASCII);
+                    connection.setRequestMethod("POST");
+                    connection.setRequestProperty("Content-Type", "text/plain");
+                    connection.setDoOutput(true);
+                    connection.setFixedLengthStreamingMode(content.length);
+                    try (OutputStream out = connection.getOutputStream()) { out.write(content); }
+                }
+                if (connection.getResponseCode() != 200) continue;
+                File verified = receive(connection, cache, progress, length, digest.isEmpty() ? null : digest, false, stop);
+                confirm(ticket.optString("receipt"), kind, session);
+                return verified;
+            } catch (IOException failed) {
+                checkStopped(stop);
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }
+        checkStopped(stop);
+        progress.status("正在从服务器下载");
+        HttpsURLConnection connection = connect(path, null);
+        try {
+            connection.setRequestProperty("Authorization", "Bearer " + session);
+            connection.setReadTimeout(UPLOAD_RESPONSE_TIMEOUT);
+            checkResponse(connection);
+            return receive(connection, cache, progress, expected, digest.matches("[a-f0-9]{64}") ? digest : null, false, stop);
+        } finally {
+            connection.disconnect();
+        }
+    }
+    private static File receive(HttpsURLConnection connection, File cache, DownloadProgress progress,
+            long expected, String hash, boolean room, AtomicBoolean stop) throws Exception {
+        checkStopped(stop);
+        long length = connection.getContentLengthLong();
+        if (length > MAX_PACKAGE || expected > MAX_PACKAGE || length >= 0 && expected > 0 && length != expected)
+            throw new IOException("谱包大小异常");
+        if (length < 0) length = expected;
         File directory = new File(cache, "adx-room");
         if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("无法创建谱包缓存目录");
-        File downloaded = File.createTempFile(hash == null ? "library-" : "room-" + hash.substring(0, 10) + "-",
-                ".adx", directory);
-        HttpsURLConnection connection = connect(path, token);
+        File downloaded = File.createTempFile(room ? "room-" + hash.substring(0, 10) + "-" : "library-", ".adx", directory);
         boolean verified = false;
         try {
-            if (hash != null) connection.setRequestProperty("X-Chart-Package", hash);
-            if (session != null) {
-                connection.setRequestProperty("Authorization", "Bearer " + session);
-                connection.setReadTimeout(UPLOAD_RESPONSE_TIMEOUT);
-            }
-            checkResponse(connection);
-            long length = connection.getContentLengthLong();
-            if (length > MAX_PACKAGE) throw new IOException("谱包超过 24 MiB");
+            byte[] prefix = new byte[4];
             progress.bytes(0, length);
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             int size = 0;
@@ -288,25 +439,26 @@ final class RoomClient {
                 byte[] buffer = new byte[16384];
                 int count;
                 while ((count = input.read(buffer)) != -1) {
-                    checkCancelled();
+                    checkStopped(stop);
+                    if (size < 4) System.arraycopy(buffer, 0, prefix, size, Math.min(4 - size, count));
                     size += count;
-                    if (size > MAX_PACKAGE) throw new IOException("谱包超过 24 MiB");
+                    if (size > MAX_PACKAGE || length >= 0 && size > length) throw new IOException("谱包大小异常");
                     output.write(buffer, 0, count);
                     if (hash != null) digest.update(buffer, 0, count);
                     progress.bytes(size, length);
                 }
             }
             if (size == 0 || length >= 0 && size != length) throw new IOException("谱包下载不完整");
+            if (!room && (prefix[0] != 'P' || prefix[1] != 'K' || prefix[2] != 3 || prefix[3] != 4))
+                throw new IOException("下载内容不是 ZIP 谱包");
+            if (hash != null && !hash.equals(hex(digest.digest()))) throw new IOException("谱包内容校验失败");
             progress.received(size, length);
-            if (hash != null && !hash.equals(hex(digest.digest()))) throw new IOException("谱包内容与房间指纹不一致");
             verified = true;
             return downloaded;
         } finally {
-            connection.disconnect();
             if (!verified) downloaded.delete();
         }
     }
-
     static byte[] read(InputStream input, int limit) throws IOException {
         if (input == null) throw new IOException("没有可读取的文件");
         ByteArrayOutputStream output = new ByteArrayOutputStream();

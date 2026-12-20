@@ -85,6 +85,7 @@ final class RoomLibrary {
         body.addView(status);
         AlertDialog page = show(body);
         RoomStyle.add(body, accountButton(origin, pin, register, changed, username, password, status, page), 8);
+        if (!register) RoomStyle.add(body, button("忘记密码", this::passwordHelp), 6);
     }
 
     Button accountButton(String origin, String pin, boolean register, Runnable changed, EditText username,
@@ -129,6 +130,91 @@ final class RoomLibrary {
             }, error -> { status.setText(errorText(error)); submit.setEnabled(true); });
         });
         return submit;
+    }
+
+    /** In-person recovery is handled by the administrator. This form can change only the active account. */
+    void changePassword(String origin, String pin, Runnable changed) {
+        Session signedIn = session(origin, pin);
+        if (signedIn == null) {
+            showAccount(origin, pin, false, () -> changePassword(origin, pin, changed));
+            return;
+        }
+        LinearLayout body = layout("修改谱库密码");
+        body.addView(label("当前账号  " + signedIn.username() + "\n修改后 ADX、Maj 和谱库网页都需要重新登录。", 14));
+        EditText current = secretField("当前密码或管理员设置的临时密码");
+        EditText replacement = secretField("新密码（至少 10 个字符）");
+        EditText confirmation = secretField("再次输入新密码");
+        body.addView(current);
+        body.addView(replacement);
+        body.addView(confirmation);
+        TextView status = label("", 13);
+        body.addView(status);
+        AlertDialog page = show(body);
+        Button submit = button("修改并退出所有设备", () -> {});
+        RoomStyle.button(submit, true);
+        RoomStyle.add(body, submit, 8);
+        submit.setOnClickListener(view -> {
+            String oldValue = current.getText().toString();
+            String newValue = replacement.getText().toString();
+            if (oldValue.isEmpty()) {
+                status.setText("请填写当前密码或临时密码");
+                return;
+            }
+            if (newValue.length() < 10 || newValue.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 256) {
+                status.setText("新密码至少 10 个字符，最长 256 字节");
+                return;
+            }
+            if (oldValue.equals(newValue)) {
+                status.setText("新密码不能与当前密码相同");
+                return;
+            }
+            if (!newValue.equals(confirmation.getText().toString())) {
+                status.setText("两次输入的新密码不一致");
+                return;
+            }
+            submit.setEnabled(false);
+            status.setText("正在修改密码…");
+            current.setText("");
+            replacement.setText("");
+            confirmation.setText("");
+            run(() -> {
+                JSONObject response = new RoomClient(origin, pin).account(ACCOUNT + "change-password", signedIn.token,
+                        new JSONObject().put("currentPassword", oldValue).put("newPassword", newValue));
+                if (!response.optBoolean("ok")) throw new IOException("服务器未确认密码修改");
+                clearSession(signedIn);
+                return response;
+            }, result -> {
+                page.dismiss();
+                if (session(origin, pin) == null) changed.run();
+                inform("密码已修改，请用新密码重新登录");
+            }, error -> {
+                if (expired(error)) {
+                    clearSession(signedIn);
+                    page.dismiss();
+                    if (session(origin, pin) == null) changed.run();
+                    inform("登录已失效，请重新登录");
+                    return;
+                }
+                if (!page.isShowing()) return;
+                status.setText(error instanceof RoomClient.HttpError && ((RoomClient.HttpError)error).status == 404
+                        ? "当前服务器暂未支持修改密码" : errorText(error));
+                submit.setEnabled(true);
+            });
+        });
+    }
+
+    private EditText secretField(String hint) {
+        EditText value = field(hint, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        value.setTransformationMethod(PasswordTransformationMethod.getInstance());
+        value.setSaveEnabled(false);
+        return value;
+    }
+
+    void passwordHelp() {
+        new AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("忘记谱库密码")
+                .setMessage("请联系管理员核实账号身份，由管理员重置为临时密码。用临时密码登录后，打开“设置 → 修改密码”，给自己设置新密码。\n\n请勿在群内发送密码。")
+                .setPositiveButton("知道了", null).show();
     }
 
     void logout(String origin, String pin, Runnable changed) {
@@ -283,16 +369,10 @@ final class RoomLibrary {
     }
 
     private void presentCatalog(String origin, String pin, Session session, Catalog catalog, Consumer<Pick> selection) {
-        Runnable showReviews = () -> showReviews(origin, pin, session);
-        Runnable upload = () -> chooseFile(new FileSelection(origin, pin, session,
-                catalog.canUpload() ? CHARTS + "?source=pc" : REQUESTS, !catalog.canUpload(), null,
-                () -> { if (catalog.canUpload()) catalog.cache.invalidate(); }));
-        String uploadLabel = catalog.canUpload() ? "上传单曲 ZIP 到电脑" : "提交上传审核";
         if (!catalog.canBrowse() || selection != null && !catalog.canDownload()) {
             String message = catalog.canBrowse() ? "当前账号没有下载权限" : "当前账号没有谱库浏览权限";
             LinearLayout panel = layout("在线谱库");
             panel.addView(label(message, 14));
-            if (selection == null) row(panel, button(uploadLabel, upload), button("我的上传审核", showReviews));
             show(panel);
             return;
         }
@@ -313,8 +393,10 @@ final class RoomLibrary {
                         selection.accept(new Pick(origin, pin, session, catalog.songs.get(chart.path), slot));
                     }));
         } else {
-            actions.add(new ChartPicker.AuxiliaryAction(uploadLabel, upload));
-            actions.add(new ChartPicker.AuxiliaryAction("我的上传审核", showReviews));
+            if (catalog.canUpload()) {
+                actions.add(new ChartPicker.AuxiliaryAction("上传单曲 ZIP 到谱库", () -> chooseFile(
+                        new FileSelection(origin, pin, session, CHARTS + "?source=all", false, null, catalog.cache::invalidate))));
+            }
             if (catalog.canDownload()) {
                 ChartPicker.show(activity, "在线谱库", "下载并导入", catalog.charts, artwork, actions,
                         keys -> downloadBatch(origin, pin, session, catalog, keys));
@@ -353,28 +435,32 @@ final class RoomLibrary {
             panel.stopping();
         });
         run(() -> {
-            int saved = 0;
+            int saved = 0, skipped = 0;
+            LocalChartIndex.Batch index = new LocalChartIndex.Batch();
             int failed = 0;
             String lastError = "";
             for (int i = 0; !stop.get() && i < keys.size(); i++) {
                 RoomClient.checkCancelled();
                 JSONObject song = catalog.songs.get(keys.get(i));
                 download.begin("第 " + (i + 1) + " / " + keys.size() + " 张 · " + song.optString("title"),
-                        "正在连接谱包服务");
+                        "正在查询谱面和音乐指纹");
                 try {
-                    obtain(new Pick(origin, pin, session, song, 0), download);
-                    saved++;
-                } catch (IOException error) {
+                    if (importIfMissing(new Pick(origin, pin, session, song, 0), download, index, stop)) saved++;
+                    else if (!stop.get()) skipped++;
+                } catch (Exception error) {
+                    RoomClient.checkCancelled();
+                    if (stop.get()) break;
                     failed++;
                     lastError = errorText(error);
                     if (error.getCause() instanceof RoomClient.HttpError && expired((RoomClient.HttpError) error.getCause())) break;
                 }
             }
-            return new DownloadResult(saved, failed, lastError);
+            return new DownloadResult(saved, skipped, failed, lastError);
         }, result -> {
             progress.dismiss();
             if (result.saved > 0) activity.refreshImportedCharts();
             inform((stop.get() ? "已停止 · " : "") + "已导入 " + result.saved + " 张"
+                    + (result.skipped > 0 ? "，本地已有，跳过 " + result.skipped + " 张" : "")
                     + (result.failed > 0 ? "，失败 " + result.failed + " 张。" + result.error : ""));
         }, error -> { progress.dismiss(); inform(errorText(error)); });
     }
@@ -394,55 +480,233 @@ final class RoomLibrary {
     }
 
     private static final class DownloadResult {
-        final int saved, failed;
+        final int saved, skipped, failed;
         final String error;
-        DownloadResult(int saved, int failed, String error) { this.saved = saved; this.failed = failed; this.error = error; }
+        DownloadResult(int saved, int skipped, int failed, String error) { this.saved = saved; this.skipped = skipped; this.failed = failed; this.error = error; }
     }
 
-    File obtain(Pick pick, DownloadProgress progress) throws Exception {
+    /** Authenticated metadata only. A catalog ID may refer to a member of a much larger ZIP. */
+    JSONObject identity(Pick pick, boolean forRoom) throws Exception {
         String id = pick.song.getString("id");
         String source = pick.song.getString("source");
         if (!id.matches("[a-f0-9]{64}") || !("pc".equals(source) || "server".equals(source))) {
             throw new IOException("谱库返回的曲目或来源无效");
         }
+        try {
+            RoomClient target = new RoomClient(pick.origin, pick.pin, 15000, 26000);
+            JSONObject meta = target.account(resource(id, source, "identity"), pick.session.token, null);
+            if (!id.equals(meta.optString("id")) || !source.equals(meta.optString("source"))
+                    || !meta.optString("chartSha256").matches("[a-f0-9]{64}")
+                    || !meta.optString("musicSha256").matches("[a-f0-9]{64}")
+                    || meta.optLong("chartBytes") <= 0 || meta.optLong("musicBytes") <= 0) {
+                throw new IOException("谱面信息已变动，请刷新谱库");
+            }
+            if (forRoom && !meta.optString("roomHash").matches("[a-f0-9]{64}")) {
+                throw new IOException("该谱包过大或格式不支持房间直取，可下载后从本地选曲");
+            }
+            return meta;
+        } catch (RoomClient.HttpError error) {
+            if (expired(error)) clearSession(pick.session);
+            if (error.status == 404 || error.status == 405) {
+                // Older self-hosted libraries support download with install-time checks only.
+                if (!forRoom) return null;
+                throw new IOException("谱面已下架或服务器不支持房间直取。请刷新后重试，或从本地选曲。");
+            }
+            throw new IOException(errorText(error), error);
+        }
+    }
+
+    JSONObject nomination(Pick pick) throws Exception {
+        JSONObject meta = identity(pick, true);
+        if (pick.song.optBoolean("hasCover")) {
+            try {
+                RoomClient target = new RoomClient(pick.origin, pick.pin);
+                byte[] cover = target.libraryThumbnail(resource(meta.getString("id"), meta.getString("source"),
+                        "thumbnail"), pick.session.token);
+                meta.put("thumbnail", CloudChartPackage.thumbnail(cover));
+            } catch (Exception missingCover) {
+                RoomClient.checkCancelled();
+            }
+        }
+        return meta;
+    }
+
+    private boolean importIfMissing(Pick pick, DownloadProgress progress, LocalChartIndex.Batch index,
+            java.util.concurrent.atomic.AtomicBoolean stop) throws Exception {
+        JSONObject meta = identity(pick, false);
+        if (stop.get()) return false;
+        String expected = null;
+        if (meta != null) {
+            progress.status("正在比对本地谱面和音乐");
+            expected = meta.getString("chartSha256") + ":" + meta.getString("musicSha256");
+            File root = new File(activity.getExternalFilesDir(null), "levels").getCanonicalFile();
+            if (index.contains(root, expected, meta.getLong("chartBytes"), meta.getLong("musicBytes"), stop)) {
+                progress.status("本地已有相同谱面和音乐，已跳过");
+                return false;
+            }
+        }
+        if (stop.get()) return false;
+        RoomClient.checkCancelled();
+        String id = pick.song.getString("id");
+        String source = pick.song.getString("source");
         RoomClient target = new RoomClient(pick.origin, pick.pin);
         try {
-            File archive = target.downloadLibrary(CHARTS + "/" + id + "/download?source=" + source,
-                    pick.session.token, activity.getCacheDir(), progress);
+            progress.status("正在请求谱包");
+            File archive = target.downloadLibrary(resource(id, source, "download"),
+                    pick.session.token, activity.getCacheDir(), progress, pick.song.optLong("bytes", -1), stop);
             try {
+                if (stop.get()) return false;
                 progress.status("正在校验并导入谱面");
-                return OriginalChartPackage.installLibrary(activity.getExternalFilesDir(null), archive);
+                OriginalChartPackage.installCheckedLibrary(activity.getExternalFilesDir(null), archive, expected, index);
+                return true;
+            } finally {
+                archive.delete();
             }
-            finally { archive.delete(); }
         } catch (RoomClient.HttpError error) {
             if (expired(error)) clearSession(pick.session);
             throw new IOException(errorText(error), error);
         }
     }
 
+    void openReviews(String origin, String pin) {
+        Session account = session(origin, pin);
+        if (account == null) {
+            showAccount(origin, pin, false, () -> openReviews(origin, pin));
+            return;
+        }
+        showReviews(origin, pin, account);
+    }
+
+    private File reviewFolder(Session account) throws Exception {
+        String scope = account.key + "\n" + account.username();
+        String name = RoomClient.hex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(scope.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        return new File(activity.getNoBackupFilesDir(), "reviews/" + name);
+    }
+
+    void reviewSelection(String origin, String pin) {
+        Session account = session(origin, pin);
+        if (account == null) {
+            showAccount(origin, pin, false, () -> reviewSelection(origin, pin));
+            return;
+        }
+        OriginalSelection selected = OriginalSelection.read();
+        if (selected == null) {
+            inform("请先在 ADX 选曲页选中要提交的曲目");
+            return;
+        }
+        LinearLayout body = layout("提交当前谱面审核");
+        RoomStyle.add(body, RoomStyle.text(activity, selected.title, 18, RoomStyle.ACCENT, true), 12);
+        RoomStyle.add(body, label("账号 " + account.username() + " · 提交整首曲目的全部难度。审核通过后，在「我的上传审核」发布原包。", 14), 10);
+        TextView status = label("", 13);
+        body.addView(status);
+        AlertDialog page = show(body);
+        Button submit = button("确认提交", () -> {});
+        RoomStyle.button(submit, true);
+        RoomStyle.add(body, submit, 8);
+        submit.setOnClickListener(view -> {
+            submit.setEnabled(false);
+            status.setText("正在打包并校验谱面…");
+            run(() -> {
+                CloudChartPackage chart = CloudChartPackage.fromSelection(activity.getExternalFilesDir(null), selected);
+                File folder = reviewFolder(account);
+                if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("无法保存送审谱包");
+                File saved = new File(folder, chart.packageHash + ".zip");
+                File temp = File.createTempFile("review-", ".tmp", folder);
+                try {
+                    try (FileOutputStream out = new FileOutputStream(temp)) { out.write(chart.payload); }
+                    JSONObject metadata = OriginalChartPackage.reviewMetadata(temp, chart.packageHash + ".zip");
+                    RoomClient api = new RoomClient(origin, pin);
+                    JSONArray requests = api.account(REQUESTS, account.token, null).optJSONArray("requests");
+                    for (int i = 0; requests != null && i < requests.length(); i++) {
+                        JSONObject item = requests.getJSONObject(i);
+                        if (chart.packageHash.equals(item.optString("archiveSha256"))
+                                && !"rejected".equals(item.optString("status"))) {
+                            if (!"published".equals(item.optString("status")) && !temp.renameTo(saved))
+                                throw new IOException("无法恢复送审谱包");
+                            return "已提交过该谱面，请查看审核记录";
+                        }
+                    }
+                    if (!temp.renameTo(saved)) throw new IOException("无法保存送审谱包");
+                    api.account(REQUESTS, account.token, metadata);
+                    return "谱面信息已提交，等待审核";
+                } finally { temp.delete(); }
+            }, message -> {
+                boolean visible = page.isShowing();
+                page.dismiss();
+                inform(message);
+                if (visible) showReviews(origin, pin, account);
+            }, error -> {
+                if (expired(error)) clearSession(account);
+                status.setText(errorText(error));
+                submit.setEnabled(true);
+            });
+        });
+    }
+
+    private void publishSaved(File saved, FileSelection upload, Button publish) {
+        publish.setEnabled(false);
+        publish.setText("正在校验并发布…");
+        run(() -> {
+            byte[] bytes;
+            try (InputStream in = new java.io.FileInputStream(saved)) {
+                bytes = RoomClient.read(in, RoomClient.MAX_PACKAGE);
+            }
+            if (!upload.expected.equals(RoomClient.hex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)))) {
+                throw new IOException("原包校验失败，请重新选择当前谱面提交以恢复原包");
+            }
+            return new RoomClient(upload.origin, upload.pin).uploadLibrary(upload.path, upload.session.token, bytes);
+        }, response -> {
+            saved.delete();
+            inform("谱包已发布");
+            upload.finished.run();
+        }, error -> {
+            if (expired(error)) clearSession(upload.session);
+            inform(errorText(error));
+            publish.setEnabled(true);
+            publish.setText("重试发布");
+        });
+    }
+
     private void showReviews(String origin, String pin, Session session) {
         LinearLayout body = layout("我的上传审核");
+        Button choose = button("选择 ZIP 提交审核", () -> {});
+        RoomStyle.add(body, choose, 8);
         TextView status = label("正在查询…", 13);
         body.addView(status);
         AlertDialog page = show(body);
+        choose.setOnClickListener(view -> chooseFile(new FileSelection(origin, pin, session, REQUESTS, true, null, () -> {
+            page.dismiss();
+            openReviews(origin, pin);
+        })));
         run(() -> new RoomClient(origin, pin).account(REQUESTS, session.token, null), result -> {
             if (!page.isShowing()) return;
             JSONArray requests = result.optJSONArray("requests");
-            status.setText(requests == null || requests.length() == 0 ? "暂无申请" : "审核通过后，选择申请时使用的同一个 ZIP 发布。");
+            status.setText(requests == null || requests.length() == 0 ? "暂无申请" : "当前选曲可直接发布，手动提交的 ZIP 需重新选择原文件。");
             for (int i = 0; requests != null && i < requests.length(); i++) {
                 JSONObject item = requests.optJSONObject(i);
                 if (item == null) continue;
                 String state = item.optString("status");
                 String title = item.optString("title");
                 String id = item.optString("id");
+                String hash = item.optString("archiveSha256");
+                if (!hash.matches("[a-f0-9]{64}")) continue;
+                File saved;
+                try { saved = new File(reviewFolder(session), hash + ".zip"); }
+                catch (Exception error) { status.setText(errorText(error)); return; }
                 if ("approved".equals(state) && id.matches("[a-f0-9]{48}")) {
-                    RoomStyle.add(body, button(title + " · 选择原 ZIP 发布", () -> chooseFile(new FileSelection(
-                            origin, pin, session, REQUESTS + "/" + id + "/package", false,
-                            item.optString("archiveSha256"), () -> {
+                    FileSelection upload = new FileSelection(origin, pin, session, REQUESTS + "/" + id + "/package",
+                            false, hash, () -> {
                                 catalogCache(session).invalidate();
                                 page.dismiss();
                                 showReviews(origin, pin, session);
-                            }))), 6);
+                            });
+                    Button publish = button(title + (saved.isFile() ? " · 发布" : " · 选择原 ZIP 发布"), () -> {});
+                    publish.setOnClickListener(view -> {
+                        if (saved.isFile()) publishSaved(saved, upload, publish);
+                        else chooseFile(upload);
+                    });
+                    RoomStyle.add(body, publish, 6);
                 } else {
                     String display = "pending".equals(state) ? "待审核" : "published".equals(state) ? "已发布"
                             : "rejected".equals(state) ? "已驳回" : "发布中";

@@ -11,11 +11,17 @@ description: 在 Windows 上从用户提供的 AstroDX 2.2.0.0023 原版 APK 或
 - `--server` 只接受 HTTPS 源站，可以带端口，不含路径、口令、查询串或末尾斜线。双方填同一个兼容的 ADX 房间服务。若缺少地址，先说明 `rooms.example.org` 等为示例域名，联网前在房间设置填入实际地址。不要把管理令牌、签名密钥或服务器口令放进客户端。
 - 先检查现有 SDK、Unity Hub 和环境变量。只补缺少的依赖。工作目录包含私钥或完整项目，不要上传。构建本身不安装、不发布、不修改输入。
 
+## 每次开始先确认版本
+
+- 从使用者指定的仓库读取当前提交。先执行 git status 和 git rev-parse HEAD，核对 skills/build-adx-room/assets/adx/repack.py 中的清单版本以及 scripts/build.py 中的 MAJ_VERSION 和 MAJ_VERSION_CODE。之前的对话、已安装的 Skill 或旧 APK 文件名可能已过期。
+- 使用群文件时直接运行同一份 START.cmd，记录界面显示的来源、两端版本、Git 提交和最后的 .build.json。仅“GitHub 已同步”表示本次完成了在线检查。不要从旧安装包名称推断构建成功。
+- 本次公开源码基线为 ADX r28 与 Maj r35。开发修改和发布步骤见仓库 launcher/README.md。个人预设、发行签名、口令和真实域名不能混入公开提交。
+
 ## 输入是原版 APK
 
 只支持 SHA-256 为 `314447d1196fc661b295bca428259239241782776db6e44668c3e6d3f036a6e9` 的 AstroDX 2.2.0.0023。先用 `Get-FileHash -LiteralPath $apk` 验证。版本不匹配时保留原文件，要求对应版本，不能跳过校验。
 
-准备 JDK 17、Android Build Tools 36.0.0、API 36 的 android.jar、Windows NDK r30 和 Python 包 cryptography。Unity Android 模块的 OpenJDK 也可用。脚本只下载固定摘要的 nv-websocket-client 2.14，离线时追加 `--jar <本地jar>`。
+准备 JDK 17、Android Build Tools 36.0.0、API 36 的 android.jar、Windows NDK r30 和 Python 包 cryptography。Unity Android 模块的 OpenJDK 也可用。依赖会按固定 SHA-256 检查。若需离线使用，提供 --jar 指向 nv-websocket-client 2.14，并用 --dependencies 指向缓存目录，文件名取 assets/adx/dependencies.json 的 URL 末段。
 
 ```powershell
 python -B scripts/build.py adx --source "$apk" --work "$newDir" --server "$origin" `
@@ -23,7 +29,7 @@ python -B scripts/build.py adx --source "$apk" --work "$newDir" --server "$origi
   --platform "$sdk/platforms/android-36/android.jar" --ndk "$ndk"
 ```
 
-输出 `ADX-LAN.apk`，包名 `io.chartroom.adxpatch`。独立测试签名保存在工作目录，界面签名材料位于 `addon/.build/room-ui-signing`。再次构建会生成新密钥，不能用新签名直接覆盖旧包。若需保留相同签名，使用原有签名流程处理工作目录中的 `aligned.apk`，再验签。不要卸载旧客户端。
+输出 `ADX-LAN.apk`，包名 `io.chartroom.adxpatch`。独立测试签名保存在工作目录，界面签名材料位于 `addon/.build/room-ui-signing`。再次构建会生成新密钥，不能用新签名直接覆盖旧包。若需保留相同签名，使用原有签名流程处理工作目录中的 `aligned.apk`，再验签。不要卸载旧客户端。 需要跨版本复用自己的测试签名时，在第一次命令就加 --identity 及仓库外的私有目录，以后都指定同一路径。开局包默认使用 run/identity，务必私下保管。主服、备用服和受信任的谱包镜像可用 --server、--edge、--mirror 指定。
 
 ## 输入是 Maj 源码
 

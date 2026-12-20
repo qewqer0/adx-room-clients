@@ -90,7 +90,7 @@ final class CloudChartPackage {
         return contentHash(files);
     }
 
-    private static String thumbnail(byte[] bytes) {
+    static String thumbnail(byte[] bytes) {
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);

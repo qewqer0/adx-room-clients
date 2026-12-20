@@ -8,6 +8,14 @@
 
 GitHub 自动生成的 “Source code (zip)” 只含仓库文件。需要完整 Unity 工程，请选上面的 **MajdataPlay-Online-2.1.3-r35-source.zip** 附件。它包含上游工程文件、固定子模块、联机改动、构建脚本和许可。无需账号或群验证即可获取。
 
+## 已有群文件开局包
+
+**ADX 2.2.0.0023-r28 · MajdataPlay 2.1.3-r35**。使用带「GitHub 已同步」标识的新版启动器，保留原文件夹，每次双击同一个 `START.cmd`。它会拉取本仓库的完整提交，选用匹配的服务端快照，生成按版本区分的 APK 和构建记录。遇到离线提示先核对提交号。
+
+ADX 的选曲页把上一页、页码、下一页、返回固定在顶部。点击页码可以跳页，小屏可滑动下方内容。测试覆盖 20∶9、4∶3、16∶9、大字号、跨页多选与空列表。
+
+[如何更新、固定版本和排查](launcher/README.md) · [本次修改记录](CHANGELOG.md)
+
 ## 两种构建方式
 
 想从 Git 开始构建时，可以使用下方的 Skill。两条路线可以单独使用。仓库保留可审阅的客户端联机源码、集成补丁、测试和构建工具。未上传原版 APK、已签名安装包或私人签名。
@@ -32,7 +40,7 @@ Codex 可直接把整个 [build-adx-room](skills/build-adx-room) 目录复制到
 - 在 Windows 上使用 Python 3.11.4 或更高版本。ADX 需要 JDK、Android SDK/NDK 和 cryptography。Maj 需要 Git、指定版本的 Unity 和 Android Build Support。
 - Maj 支持复用同版本 Unity 工程的依赖。已有完整 Gradle 缓存时，也可从本次 Unity 导出工程[离线生成 APK](skills/build-adx-room/SKILL.md#gradle-离线补打包)。
 - 构建时通过 `--server` 传入服务端 HTTPS 源站。Maj 还可用 `--edge` 和 `--mirror` 分别指定备用服及只存谱包的镜像。示例域名是占位符，不能直接联机。服务端单独部署，两端选择同一个服务。升级时应用可能保留旧地址。
-- Android 的共享目录为 `/sdcard/data/ADX` 和 `/sdcard/data/MajDataPlay`，按系统提示授予访问权限。ADX 可将本地谱面压缩包放在 `/sdcard/data/ADX/import`。本仓库不包含无线调试、跨应用数据迁移或个人签名。
+- Android 的共享目录为 `/sdcard/data/ADX` 和 `/sdcard/data/MajDataPlay`，按系统提示授予访问权限。ADX 可将本地谱面压缩包放在 `/sdcard/data/ADX/import`。导入本人设备上的原版数据需机主明确授权。普通压缩包导谱和联机无需开启无线调试。个人签名不入库。
 - 构建输出仅供本机验证。已有同包名客户端时先检查签名，避免覆盖或卸载造成数据丢失。请勿把含有密钥、原始游戏内容的工作目录提交到 Git。
 
 ## 客户端实现
@@ -52,3 +60,5 @@ Maj r35 包括服务器预设、注册登录和改密、在线谱库、下载查
 ## 许可与来源
 
 本仓库的客户端源码和构建工具按 [GPL-3.0](LICENSE) 提供。Maj 部分基于 TeamMajdata/MajdataPlay，修改内容见补丁及新增源文件。ADX 部分只提供附加模块和本地构建流程，不包含 AstroDX 本体或其美术资源。请使用有权使用的原始输入。第三方组件保留各自许可，包括 [nv-websocket-client 2.14](https://github.com/TakahikoKawasaki/nv-websocket-client)（Apache-2.0）。
+
+ADX 的其他依赖与许可见 [第三方说明](skills/build-adx-room/assets/adx/wireless-dependencies.txt)。

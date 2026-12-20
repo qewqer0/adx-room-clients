@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 
 ROOT = Path(__file__).resolve().parent
-KEY_DIR = ROOT / ".build" / "room-ui-signing"
+KEY_DIR = Path(os.environ.get("ADX_ROOM_UI_LOCAL", ROOT / ".build" / "room-ui-signing"))
 PRIVATE = KEY_DIR / "private.pem"
 PUBLIC = KEY_DIR / "public.der"
 

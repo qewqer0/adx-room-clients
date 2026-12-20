@@ -1,0 +1,24 @@
+Networking and local wireless debugging components
+
+nv-websocket-client 2.14 - Neo Visionaries Inc.
+Apache License 2.0
+https://github.com/TakahikoKawasaki/nv-websocket-client
+
+LibADB Android 3.1.1 - Muntashir Al-Islam and contributors
+Apache License 2.0
+https://github.com/MuntashirAkon/libadb-android/tree/3.1.1
+
+SPAKE2 Android 2.2.1 - Muntashir Al-Islam and contributors
+GNU Lesser General Public License 3.0
+https://github.com/MuntashirAkon/spake2-java/tree/2.2.1
+
+Conscrypt Android 2.6.3 - Google and Android Open Source Project contributors
+Apache License 2.0 and upstream third-party notices
+https://github.com/google/conscrypt/tree/2.6.3
+
+Bouncy Castle Provider 1.81 - The Legion of the Bouncy Castle Inc.
+https://www.bouncycastle.org/download/bouncy-castle-java/#license
+https://github.com/bcgit/bc-java/tree/r1rv81
+
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+GNU LGPL 3.0: https://www.gnu.org/licenses/lgpl-3.0.html

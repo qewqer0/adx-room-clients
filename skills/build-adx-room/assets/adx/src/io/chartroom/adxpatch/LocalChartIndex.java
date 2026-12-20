@@ -41,6 +41,38 @@ final class LocalChartIndex {
             }
         }
 
+        /** Build a length index once per batch. Read audio only after the chart matches. */
+        boolean contains(File levels, String wanted, long textBytes, long musicBytes,
+                java.util.concurrent.atomic.AtomicBoolean stop) throws Exception {
+            List<File> snapshot;
+            synchronized (INSTALL) {
+                if (indexedRevision != revision) {
+                    bySize.clear();
+                    collect(levels, 0);
+                    indexedRevision = revision;
+                }
+                List<File> folders = bySize.get(textBytes);
+                if (folders == null) return false;
+                snapshot = new ArrayList<>(folders);
+            }
+            for (File folder : snapshot) {
+                RoomClient.checkCancelled();
+                if (stop.get()) return false;
+                if (!canonical(folder)) continue;
+                Core core = Core.read(folder.listFiles());
+                if (core == null || core.track.length() != musicBytes || core.chart.length() != textBytes) continue;
+                try {
+                    if (wanted.startsWith(RoomClient.hex(core.chartHash()) + ":")
+                            && wanted.endsWith(":" + RoomClient.hex(core.trackHash()))) return true;
+                } catch (InterruptedIOException cancelled) {
+                    throw cancelled;
+                } catch (IOException unavailable) {
+                    // Ignore a local import which has been moved or removed during the scan.
+                }
+            }
+            return false;
+        }
+
         File install(File levels, File staged, File destination) throws Exception {
             Core incoming = Core.read(staged.listFiles());
             if (incoming == null) throw new IOException("谱面或音乐文件不完整");

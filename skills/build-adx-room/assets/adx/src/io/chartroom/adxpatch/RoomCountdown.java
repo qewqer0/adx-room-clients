@@ -19,6 +19,17 @@ final class RoomCountdown {
     private long rtt = Long.MAX_VALUE;
     private long deadline;
     private int seenRound;
+    private int introRound;
+    private long intro;
+    // startAt is song zero. A normal offline/native ADX start goes through an intro first.
+    long reserve(int round, long duration) {
+        if (introRound != round) {
+            introRound = round;
+            intro = Math.max(2000, Math.min(6500, duration));
+        }
+        // Reserve extra network time on slow links without moving the song relative to the clock.
+        return intro + (rtt == Long.MAX_VALUE ? 0 : Math.min(4500, Math.max(0, rtt - 400)));
+    }
     private boolean foreground;
 
     RoomCountdown(Handler main, Listener listener) {
@@ -52,10 +63,13 @@ final class RoomCountdown {
             return;
         }
         if (round <= seenRound || measured == 0) return;
-        long target = room.optLong("startAt") - offset;
+        long headStart = round == introRound ? intro : 0;
+        long target = room.optLong("startAt") - offset - headStart;
         long remaining = target - SystemClock.elapsedRealtime();
         seenRound = round;
-        if (remaining < -350) {
+        android.util.Log.i("AdxRoomSync", "scheduled round=" + round + " remainingMs=" + remaining
+                + " introMs=" + headStart + " rttMs=" + rtt);
+        if (remaining < (headStart > 0 ? -1000 : -350)) {
             listener.onStart(false);
             return;
         }
@@ -72,7 +86,7 @@ final class RoomCountdown {
             main.postDelayed(tick, ((remaining - 1) % 1000) + 1);
         } else {
             cancel();
-            listener.onStart(foreground && remaining >= -350);
+            listener.onStart(foreground && remaining >= (introRound == seenRound ? -1000 : -350));
         }
     }
 
@@ -88,6 +102,7 @@ final class RoomCountdown {
         measured = 0;
         offset = 0;
         rtt = Long.MAX_VALUE;
-        seenRound = 0;
+        seenRound = introRound = 0;
+        intro = 0;
     }
 }

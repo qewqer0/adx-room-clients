@@ -1,0 +1,38 @@
+{
+  "node": [
+    "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip",
+    "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc"
+  ],
+  "jdk": [
+    "https://cdn.azul.com/zulu/bin/zulu17.70.201-ca-jdk17.0.21.1-win_x64.zip",
+    "78865bdbc82b1164e475c36d471f53880250a768385bc8e4132598d75b58bc36"
+  ],
+  "ndk": [
+    "https://dl.google.com/android/repository/android-ndk-r30-windows.zip",
+    "b830098aaf18b67a42eb831c404e15e5f2990a474f054ac145b0bc957ac6d729"
+  ],
+  "buildtools": [
+    "https://dl.google.com/android/repository/build-tools_r36_windows.zip",
+    "aa1095cb14d83e483818a748a2c06faaeb8e601561b06a356a119a1b2ca280d3"
+  ],
+  "platform": [
+    "https://dl.google.com/android/repository/platform-36-ext19_r01.zip",
+    "55bd3620999428ff13097c982c9f0d40de566d846f0bed153bf8d4e1491b90ff"
+  ],
+  "nv": [
+    "https://repo.maven.apache.org/maven2/com/neovisionaries/nv-websocket-client/2.14/nv-websocket-client-2.14.jar",
+    "eed0fb6f5ef5db17d087039f1e829cfe827363b2863265258a96f0ed323313b7"
+  ],
+  "crypto": [
+    "https://files.pythonhosted.org/packages/e9/5a/ac0f49e48063ab4255d9e3b79f5def51697fce1a95ea1370f03dc9db76f6/cryptography-46.0.5-cp311-abi3-win_amd64.whl",
+    "38946c54b16c885c72c4f59846be9743d699eee2b69b6988e0a00a01f46a61a4"
+  ],
+  "cffi": [
+    "https://files.pythonhosted.org/packages/f8/ed/13bd4418627013bec4ed6e54283b1959cf6db888048c7cf4b4c3b5b36002/cffi-2.0.0-cp312-cp312-win_amd64.whl",
+    "da68248800ad6320861f129cd9c1bf96ca849a2771a59e0344e88681905916f5"
+  ],
+  "pycparser": [
+    "https://files.pythonhosted.org/packages/13/a3/a812df4e2dd5696d1f351d58b8fe16a405b234ad2886a0dab9183fb78109/pycparser-2.22-py3-none-any.whl",
+    "c3702b6d3dd8c7abc1afa565d7e63d53a1d0bd86cdc24edd75470f4de499cfcc"
+  ]
+}

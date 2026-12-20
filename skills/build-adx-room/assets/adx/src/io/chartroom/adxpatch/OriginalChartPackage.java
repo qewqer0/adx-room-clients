@@ -79,7 +79,17 @@ final class OriginalChartPackage {
         return install(dataRoot, archive, RoomClient.hex(digest(archive)), "", true);
     }
 
+    static File installCheckedLibrary(File dataRoot, File archive, String expected,
+            LocalChartIndex.Batch batch) throws Exception {
+        return install(dataRoot, archive, RoomClient.hex(digest(archive)), "", true, expected, batch);
+    }
+
     private static File install(File dataRoot, File archive, String hash, String contentHash, boolean library) throws Exception {
+        return install(dataRoot, archive, hash, contentHash, library, null, null);
+    }
+
+    private static File install(File dataRoot, File archive, String hash, String contentHash, boolean library,
+            String expected, LocalChartIndex.Batch batch) throws Exception {
         File root = levels(dataRoot);
         File staged = new File(root.getParentFile(), "adx-room-" + UUID.randomUUID());
         if (!staged.mkdir()) throw new IOException("无法暂存新谱面");
@@ -106,10 +116,14 @@ final class OriginalChartPackage {
             }
             String base = !contentHash.isEmpty() ? "云房间谱面-" + contentHash
                     : prefix.isEmpty() ? "房间谱面" : new File(prefix.substring(0, prefix.length() - 1)).getName();
+            if (expected != null && !expected.equals(LocalChartIndex.identity(staged))) {
+                throw new IOException("下载期间谱面已变化，请刷新谱库后重试");
+            }
             if (library) base = "在线谱面-" + hash.substring(0, 24);
             if (base.isEmpty() || base.startsWith(".")) base = "房间谱面";
             synchronized (LocalChartIndex.INSTALL) {
                 File destination = new File(root, base);
+                if (batch != null && !destination.exists()) return batch.install(root, staged, destination);
                 File existing = LocalChartIndex.find(root, staged, destination);
                 if (existing != null) return existing;
                 if (destination.exists()) {

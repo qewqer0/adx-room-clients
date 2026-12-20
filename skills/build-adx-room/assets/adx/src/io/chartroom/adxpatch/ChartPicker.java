@@ -18,6 +18,7 @@ import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.math.BigDecimal;
 import java.text.Normalizer;
@@ -74,6 +75,7 @@ final class ChartPicker {
         EditText search;
         TextView count;
         Button levels, selectAll, previous, next, pageNumber;
+        ScrollView viewport;
         AlertDialog dialog;
         final Runnable filterTyped = this::filter;
         int page;
@@ -96,16 +98,19 @@ final class ChartPicker {
             width = Math.min(metrics.widthPixels * 9 / 10, dp(activity, 1000));
             columns = Math.max(2, Math.min(7, (width - dp(activity, 40)) / dp(activity, 126)));
             int heightDp = Math.round(metrics.heightPixels / metrics.density);
-            // Fit the entire page, including its controls, even in landscape.
+            // Estimate the number of covers only. Actual height is negotiated by the dialog.
             rows = heightDp >= 680 ? 2 : 1;
             coverHeight = dp(activity, heightDp < 415 ? 60 : heightDp < 510 ? 80 : 107);
             pageSize = columns * rows;
         }
 
         void show() {
+            LinearLayout body = new LinearLayout(activity);
+            body.setOrientation(LinearLayout.VERTICAL);
+            body.setFocusableInTouchMode(true);
+            body.setContentDescription(title);
             LinearLayout content = new LinearLayout(activity);
             content.setOrientation(LinearLayout.VERTICAL);
-            content.setFocusableInTouchMode(true);
             int padding = dp(activity, 16);
             content.setPadding(padding, 0, padding, dp(activity, 6));
             search = new EditText(activity);
@@ -123,7 +128,32 @@ final class ChartPicker {
                 return true;
             });
             levels = button("等级不限", () -> chooseLevels(activity, allLevels, selectedLevels, this::filter));
-            addRow(content, search, levels);
+            LinearLayout navigation = new LinearLayout(activity);
+            navigation.setOrientation(LinearLayout.VERTICAL);
+            navigation.setPadding(padding, dp(activity, 5), padding, dp(activity, 4));
+            previous = button("上一页", () -> go(page - 1));
+            pageNumber = button("", this::jump);
+            next = button("下一页", () -> go(page + 1));
+            Button back = button("返回", () -> dialog.dismiss());
+            if (width >= dp(activity, 520)) {
+                TextView heading = RoomStyle.text(activity, title, 15, LABEL, true);
+                heading.setMaxLines(2);
+                heading.setEllipsize(TextUtils.TruncateAt.END);
+                addRow(navigation, heading, previous, pageNumber, next, back);
+            } else {
+                addRow(navigation, previous, pageNumber, next, back);
+            }
+            // The pager is a fixed sibling, never a child of the scrolling results.
+            // Keep the filter row reachable even when the confirmation bar or keyboard
+            // leaves less than one full card of height in a landscape or split window.
+            body.addView(navigation, new LinearLayout.LayoutParams(-1, -2));
+            viewport = new ScrollView(activity);
+            viewport.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
+            viewport.setVerticalScrollBarEnabled(true);
+            viewport.addView(content, new ScrollView.LayoutParams(-1, -2));
+            body.addView(viewport, new LinearLayout.LayoutParams(-1, -2, 1));
+            if (actions.isEmpty()) addRow(content, search, levels);
+            else addRow(content, search, levels, button("谱包管理", this::showActions));
             count = label(activity, 13);
             count.setTextColor(0xffb9c8da);
             count.setPadding(0, dp(activity, 4), 0, dp(activity, 5));
@@ -135,22 +165,17 @@ final class ChartPicker {
             grid = new LinearLayout(activity);
             grid.setOrientation(LinearLayout.VERTICAL);
             content.addView(grid, new LinearLayout.LayoutParams(-1, -2));
-            previous = button("上一页", () -> go(page - 1));
-            pageNumber = button("", this::jump);
-            next = button("下一页", () -> go(page + 1));
-            if (actions.isEmpty()) addRow(content, previous, pageNumber, next);
-            else addRow(content, previous, pageNumber, next, button("谱包管理", this::showActions));
 
             AlertDialog.Builder builder = new AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
-                    .setTitle(title).setView(content).setNegativeButton("返回", null);
+                    .setView(body);
             if (confirmed != null) builder.setPositiveButton(action, null).setNeutralButton("清空选择", null);
             dialog = builder.create();
             dialog.setOnShowListener(event -> {
                 RoomStyle.window(dialog, 1000);
                 dialog.getWindow().setLayout(width, -2);
                 dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-                        | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
-                content.requestFocus();
+                        | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                body.requestFocus();
                 if (confirmed != null) {
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
                         if (selected.isEmpty()) return;
@@ -187,6 +212,14 @@ final class ChartPicker {
             Button button = new Button(activity);
             RoomStyle.button(button, false);
             button.setText(title);
+            button.setPadding(dp(activity, 4), dp(activity, 4), dp(activity, 4), dp(activity, 4));
+            button.setMinHeight(dp(activity, 44));
+            button.setMinimumHeight(dp(activity, 44));
+            button.setSingleLine();
+            button.setEllipsize(TextUtils.TruncateAt.END);
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                button.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+            }
             button.setOnClickListener(view -> clicked.run());
             return button;
         }
@@ -215,18 +248,21 @@ final class ChartPicker {
 
         private void go(int target) {
             page = Math.min(Math.max(0, target), pages() - 1);
+            viewport.scrollTo(0, 0);
             artwork.clearPage();
             grid.removeAllViews();
             cards.clear();
             int first = page * pageSize;
             for (int row = 0; row < rows; row++) {
                 LinearLayout line = new LinearLayout(activity);
+                line.setGravity(Gravity.TOP);
                 for (int column = 0; column < columns; column++) {
                     int position = first + row * columns + column;
                     View view = new View(activity);
                     if (position < matching.size()) {
                         Chart chart = matching.get(position);
                         Card card = new Card(activity, coverHeight);
+                        card.setMinimumHeight(coverHeight + dp(activity, 65));
                         card.bind(chart, selected.contains(chart.path), selectedLevels, artwork, confirmed != null);
                         if (chosen != null || confirmed != null) card.setOnClickListener(ignored -> {
                             if (chosen != null) {
@@ -240,7 +276,7 @@ final class ChartPicker {
                         cards.add(card);
                         view = card;
                     }
-                    LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, coverHeight + dp(activity, 86), 1);
+                    LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -2, 1);
                     if (column != 0) cell.leftMargin = dp(activity, 7);
                     line.addView(view, cell);
                 }
@@ -283,7 +319,8 @@ final class ChartPicker {
             levels.setEnabled(!allLevels.isEmpty());
             previous.setEnabled(page > 0);
             next.setEnabled(page + 1 < pages());
-            pageNumber.setText("第 " + (page + 1) + " / " + pages() + " 页");
+            pageNumber.setText((page + 1) + " / " + pages());
+            pageNumber.setContentDescription("第 " + (page + 1) + " 页，共 " + pages() + " 页，点击跳转");
             pageNumber.setEnabled(pages() > 1);
         }
 
@@ -401,7 +438,7 @@ final class ChartPicker {
                 GridLayout.LayoutParams cell = new GridLayout.LayoutParams(GridLayout.spec(i / 4),
                         GridLayout.spec(i % 4, 1, 1f));
                 cell.width = 0;
-                cell.height = dp(getContext(), 21);
+                cell.height = Math.max(dp(getContext(), 21), text.getLineHeight() + dp(getContext(), 4));
                 cell.setMargins(dp(getContext(), 1), dp(getContext(), 1), dp(getContext(), 1), 0);
                 levels.addView(text, cell);
             }
@@ -461,11 +498,6 @@ final class ChartPicker {
                 .add(new BigDecimal("0.99")) : new BigDecimal(value);
     }
 
-    static boolean validName(String name) {
-        return !name.isEmpty() && !name.equals(".") && !name.equals("..")
-                && name.indexOf('/') < 0 && name.indexOf('\\') < 0 && name.indexOf('\0') < 0;
-    }
-
     static final class Chart {
         final String path;
         final String folder;
@@ -475,7 +507,7 @@ final class ChartPicker {
         final String searchText;
 
         Chart(String path, String title, String cover, List<Level> levels) {
-            this(path, path, title, cover != null && validName(cover) ? "levels/" + path + "/" + cover : null, levels);
+            this(path, path, title, cover != null && OfficialFiles.validName(cover) ? "levels/" + path + "/" + cover : null, levels);
         }
 
         Chart(String path, String description, String title, String cover, List<Level> levels) {

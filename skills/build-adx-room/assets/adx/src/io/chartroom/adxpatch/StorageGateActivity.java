@@ -75,9 +75,11 @@ public final class StorageGateActivity extends Activity {
         opening = true;
         action.setEnabled(false);
         message.setText("正在准备联机版目录\n" + PatchStorage.ROOT);
+        File legacy = getExternalFilesDir(null);
         worker.execute(() -> {
             try {
                 PatchStorage.prepare();
+                OfficialDataSync.migratePatchData(this, legacy, PatchStorage.ROOT);
                 try {
                     ImportInbox.scan(this, false);
                 } catch (Exception error) {

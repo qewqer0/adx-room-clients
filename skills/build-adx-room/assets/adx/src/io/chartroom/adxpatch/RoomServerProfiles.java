@@ -24,7 +24,7 @@ import org.json.JSONObject;
 
 final class RoomServerProfiles {
     static final String SELF_HOST = "https://rooms.example.org";
-    static final String MAJDATA = "https://maj.example.org";
+    static final String MAJDATA = "https://edge.example.org";
     private static final int IMPORT_PROFILE = 412;
     private static final int EXPORT_PROFILE = 413;
     private static final int THEME = android.R.style.Theme_Material_Dialog_Alert;
@@ -38,16 +38,22 @@ final class RoomServerProfiles {
     RoomServerProfiles(PatchActivity activity, JSONObject defaults) {
         this.activity = activity;
         settings = activity.getSharedPreferences("adx.rooms.servers", Activity.MODE_PRIVATE);
-        builtins.add(new Profile("自建服务器", SELF_HOST, ""));
+        builtins.add(new Profile("阿里云", SELF_HOST, ""));
         try {
             if (defaults.has("address")) builtins.add(validate("局域网服务器", defaults.getString("address"),
                     defaults.optString("fingerprint")));
         } catch (Exception ignored) { }
-        builtins.add(new Profile("Maj 自建服务器", MAJDATA, ""));
+        builtins.add(new Profile("Cloudflare", MAJDATA, ""));
     }
 
     Profile current(String previousAddress, String previousPin) {
-        try { return parse(new JSONObject(settings.getString("current", ""))); }
+        try {
+            Profile saved = parse(new JSONObject(settings.getString("current", "")));
+            if (saved.pin.isEmpty() && (SELF_HOST.equals(saved.address) || MAJDATA.equals(saved.address))) {
+                return fromAddress(saved.address, "");
+            }
+            return saved;
+        }
         catch (Exception absent) { return fromAddress(previousAddress, previousPin); }
     }
 
@@ -67,7 +73,61 @@ final class RoomServerProfiles {
         settings.edit().putString("current", profile.json().toString()).apply();
     }
 
-    void edit(Profile current, Consumer<Profile> applied) {
+    /** Removing a favorite must never send a saved account to a different host. */
+    boolean visible(String address) {
+        return !settings.getBoolean("hidden." + address, false);
+    }
+
+    private List<Profile> presets() {
+        List<Profile> options = new ArrayList<>();
+        for (Profile entry : builtins) if (visible(entry.address)) options.add(entry);
+        options.addAll(saved());
+        return options;
+    }
+
+    private void removePreset(Runnable update) {
+        List<Profile> options = presets();
+        if (options.isEmpty()) {
+            inform("没有可以删除的预设");
+            return;
+        }
+        String[] labels = options.stream().map(p -> p.name + (builtins.contains(p) ? "（内置）" : "")
+                + "\n" + p.address).toArray(String[]::new);
+        AlertDialog choose = new AlertDialog.Builder(activity, THEME).setTitle("选择要删除的服务器预设")
+                .setItems(labels, (dialog, index) -> confirmDelete(options.get(index), update))
+                .setNegativeButton("取消", null).show();
+        RoomStyle.window(choose, 520);
+    }
+
+    private void confirmDelete(Profile profile, Runnable update) {
+        boolean original = builtins.contains(profile);
+        String explanation = original ? "可通过「恢复内置」重新显示。" : "删除后可以重新填写并保存。";
+        AlertDialog confirm = new AlertDialog.Builder(activity, THEME).setTitle("删除这个预设？")
+                .setMessage(profile.name + "\n" + profile.address + "\n\n" + explanation
+                        + "仅从本机列表移除，当前使用的地址保持不变。")
+                .setPositiveButton("删除", (event, which) -> {
+                    if (original) settings.edit().putBoolean("hidden." + profile.address, true).apply();
+                    else {
+                        List<Profile> choices = saved();
+                        choices.removeIf(entry -> profile.name.equals(entry.name) && profile.address.equals(entry.address)
+                                && profile.pin.equals(entry.pin));
+                        saveEntries(choices);
+                    }
+                    update.run();
+                    inform("已从服务器预设中移除");
+                }).setNegativeButton("取消", null).show();
+        RoomStyle.window(confirm, 480);
+    }
+
+    private void restorePresets(Runnable update) {
+        SharedPreferences.Editor editor = settings.edit();
+        for (Profile entry : builtins) editor.remove("hidden." + entry.address);
+        editor.apply();
+        update.run();
+        inform("已恢复内置预设，自建服列表未变");
+    }
+
+    void edit(Profile current, Consumer<Profile> applied, Runnable update) {
         if (dialog != null) return;
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -78,6 +138,7 @@ final class RoomServerProfiles {
         pin = field(body, "证书指纹（公网可留空）", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         fill(current);
         buttons(body, button("加载预设", this::loadPreset), button("保存为预设", this::savePreset));
+        buttons(body, button("删除预设", () -> removePreset(update)), button("恢复内置", () -> restorePresets(update)));
         buttons(body, button("导入配置", this::pickImport), button("导出配置", this::pickExport));
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(body);
@@ -94,8 +155,11 @@ final class RoomServerProfiles {
     }
 
     private void loadPreset() {
-        List<Profile> choices = new ArrayList<>(builtins);
-        choices.addAll(saved());
+        List<Profile> choices = presets();
+        if (choices.isEmpty()) {
+            inform("暂无预设，可以保存当前地址或恢复内置预设");
+            return;
+        }
         String[] labels = choices.stream().map(item -> item.name + "\n" + item.address).toArray(String[]::new);
         AlertDialog load = new AlertDialog.Builder(activity, THEME).setTitle("加载预设")
                 .setItems(labels, (event, index) -> fill(choices.get(index))).setNegativeButton("返回", null).show();
@@ -134,10 +198,14 @@ final class RoomServerProfiles {
         return result;
     }
 
-    private void store(List<Profile> profiles) {
+    private void saveEntries(List<Profile> profiles) {
         JSONArray entries = new JSONArray();
         for (Profile profile : profiles) entries.put(profile.json());
         settings.edit().putString("presets", entries.toString()).apply();
+    }
+
+    private void store(List<Profile> profiles) {
+        saveEntries(profiles);
         inform("服务器预设已保存");
     }
 

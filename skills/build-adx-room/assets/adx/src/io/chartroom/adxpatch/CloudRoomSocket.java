@@ -12,6 +12,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import javax.net.ssl.SSLContext;
 import org.json.JSONObject;
+import org.json.JSONArray;
+import java.util.Iterator;
 
 final class CloudRoomSocket {
     private final WebSocketFactory factory;
@@ -22,20 +24,60 @@ final class CloudRoomSocket {
     private volatile Reply pending;
     private volatile boolean closed;
     private int sequence;
+    private static final String[] SCORE_FIELDS = { "achievement", "dxScore", "maxDxScore", "combo", "maxCombo",
+            "critical", "perfect", "great", "good", "miss", "fast", "late", "progressMs", "fc", "ap" };
+
+    // Never mutate a room already given to the UI. Only the changed player and the players array are new.
+    private static JSONObject copy(JSONObject source) throws Exception {
+        JSONObject result = new JSONObject();
+        for (Iterator<String> it = source.keys(); it.hasNext();) {
+            String name = it.next();
+            if (!name.startsWith("_")) result.put(name, source.get(name));
+        }
+        return result;
+    }
+
+    static JSONObject liveRoom(JSONObject previous, JSONArray frame) throws Exception {
+        String phase = previous == null ? "" : previous.optString("phase");
+        boolean pulse = frame.length() == 3 && ("lobby".equals(phase) || "drawing".equals(phase)
+                || "loading".equals(phase) || "scheduled".equals(phase) || "results".equals(phase));
+        if (previous == null || (!"playing".equals(phase) && !pulse)
+                || frame.length() != 3 && frame.length() != 4 + SCORE_FIELDS.length
+                || previous.getInt("round") != frame.getInt(0) || frame.getLong(1) <= previous.getLong("snapshot")) {
+            throw new IOException("房间状态已变化，正在重新同步");
+        }
+        JSONObject room = copy(previous).put("snapshot", frame.getLong(1)).put("serverNow", frame.getLong(2));
+        if (frame.length() == 3) return room;
+        String id = frame.getString(3);
+        JSONArray old = previous.getJSONArray("players"), players = new JSONArray();
+        boolean matched = false;
+        for (int i = 0; i < old.length(); i++) {
+            JSONObject p = old.getJSONObject(i);
+            if (id.equals(p.getString("id"))) {
+                JSONObject score = new JSONObject();
+                for (int n = 0; n < SCORE_FIELDS.length; n++) score.put(SCORE_FIELDS[n], frame.get(n + 4));
+                p = copy(p).put("gameScore", score);
+                matched = true;
+            }
+            players.put(p);
+        }
+        if (!matched) throw new IOException("成员已变化，正在重新同步");
+        return room.put("players", players);
+    }
 
     CloudRoomSocket(String origin, SSLContext tls, String code, String token, Consumer<JSONObject> pushed) {
         this.address = "wss://" + origin.substring("https://".length()) + "/ws/rooms/" + code;
         this.token = token;
         this.pushed = pushed;
         factory = new WebSocketFactory().setSSLContext(tls).setVerifyHostname(true)
-                .setConnectionTimeout(5000).setSocketTimeout(12000);
+                .setConnectionTimeout(15000).setSocketTimeout(18000);
     }
 
-    JSONObject request(String action, JSONObject body) throws Exception {
+    synchronized JSONObject request(String action, JSONObject body) throws Exception {
         WebSocket current = connect();
         Reply reply = new Reply(++sequence, current);
-        JSONObject message = new JSONObject().put("id", reply.id).put("action", action)
-                .put("body", body == null ? new JSONObject() : body);
+        JSONObject message = new JSONObject().put("id", reply.id).put("action", action).put("scoreDelta", 1)
+                .put("lobbyPulse", 2).put("body", body == null ? new JSONObject() : body);
         pending = reply;
         try {
             current.sendText(message.toString());
@@ -56,6 +98,7 @@ final class CloudRoomSocket {
         if (current != null && current.isOpen()) return current;
         WebSocket next = factory.createSocket(address).addHeader("X-Player", token).setFrameQueueSize(16)
                 .addListener(new WebSocketAdapter() {
+                    private JSONObject baseline;
                     @Override public void onTextMessage(WebSocket source, String text) throws Exception {
                         if (closed || source != socket) return;
                         // Draw snapshots also include candidate artwork and the last ten results.
@@ -65,6 +108,15 @@ final class CloudRoomSocket {
                         }
                         JSONObject message = new JSONObject(text);
                         JSONObject room = message.optJSONObject("room");
+                        if (message.has("delta")) {
+                            try {
+                                room = liveRoom(baseline, message.getJSONArray("delta"));
+                            } catch (Exception malformed) {
+                                source.disconnect(1002);
+                                return;
+                            }
+                        }
+                        if (room != null) baseline = room;
                         if (!message.has("id")) {
                             if (room != null) pushed.accept(room);
                             return;

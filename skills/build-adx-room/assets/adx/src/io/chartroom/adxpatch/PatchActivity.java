@@ -31,7 +31,7 @@ public final class PatchActivity extends UnityPlayerActivity {
 
     private static final String TAG = "AdxPatch";
     private RoomDialog roomDialog;
-    private ChartRefresh chartRefresh;
+    private OfficialDataSync officialData;
     private GameDisplayRate displayRate;
     private TextView countdown;
     private TextView roomEntry;
@@ -51,10 +51,69 @@ public final class PatchActivity extends UnityPlayerActivity {
         }
     };
 
+    private long firstFocusAt;
+    private boolean hasGameFrame;
+    private boolean checkingFrame;
+
+    private static android.view.SurfaceView surfaceOf(View view) {
+        if (view instanceof android.view.SurfaceView && view.isShown()) return (android.view.SurfaceView) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) view;
+            for (int i = 0; i < parent.getChildCount(); ++i) {
+                android.view.SurfaceView child = surfaceOf(parent.getChildAt(i));
+                if (child != null) return child;
+            }
+        }
+        return null;
+    }
+
+    private void showWhenActive(boolean diagnostics) {
+        if (!importResumed || isFinishing() || isDestroyed() || !hasWindowFocus()) return;
+        hasGameFrame = true;
+        if (diagnostics) showDiagnostics(); else roomDialog.show();
+    }
+
+    private void loadingGame() {
+        Toast.makeText(this, "游戏正在启动，进入曲库后再点联机", Toast.LENGTH_SHORT).show();
+    }
+
+    // An Android overlay can steal focus during Unity startup, before its scripting runtime is ready.
+    // Check the game's own surface only on the first tap. No pixels are read by the app or saved.
+    private void openWhenReady(boolean diagnostics) {
+        if (checkingFrame || isDestroyed()) return;
+        if (hasGameFrame) { showWhenActive(diagnostics); return; }
+        long elapsed = android.os.SystemClock.uptimeMillis() - firstFocusAt;
+        if (firstFocusAt == 0 || elapsed < 4000) { loadingGame(); return; }
+        android.view.SurfaceView surface = surfaceOf(getWindow().getDecorView());
+        if (android.os.Build.VERSION.SDK_INT < 26 || surface == null) {
+            if (elapsed >= 9000) showWhenActive(diagnostics); else loadingGame();
+            return;
+        }
+        if (!surface.getHolder().getSurface().isValid()) { loadingGame(); return; }
+        checkingFrame = true;
+        android.graphics.Bitmap probe = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888);
+        try {
+            android.view.PixelCopy.request(surface, new android.graphics.Rect(0, 0, 1, 1), probe, status -> {
+                probe.recycle();
+                checkingFrame = false;
+                if (isFinishing() || isDestroyed() || !importResumed) return;
+                if (status == android.view.PixelCopy.SUCCESS ||
+                        (status != android.view.PixelCopy.ERROR_SOURCE_NO_DATA && elapsed >= 12000)) {
+                    showWhenActive(diagnostics);
+                } else loadingGame();
+            }, importMain);
+        } catch (RuntimeException unavailable) {
+            checkingFrame = false;
+            probe.recycle();
+            if (elapsed >= 12000) showWhenActive(diagnostics); else loadingGame();
+        }
+    }
+
     @Override protected void onCreate(Bundle state) {
+        OfficialDataSync.beforeGameStarts(this);
         super.onCreate(state);
         roomDialog = new RoomDialog(this);
-        chartRefresh = new ChartRefresh(this);
+        officialData = new OfficialDataSync(this);
         displayRate = new GameDisplayRate(this);
         displayRate.apply();
 
@@ -68,8 +127,8 @@ public final class PatchActivity extends UnityPlayerActivity {
         entry.setFocusable(true);
         entry.setBackground(RoomStyle.card(this, RoomStyle.PANEL, RoomStyle.BORDER, 11));
         entry.setElevation(dp(4));
-        entry.setOnClickListener(view -> roomDialog.show());
-        entry.setOnLongClickListener(view -> { showDiagnostics(); return true; });
+        entry.setOnClickListener(view -> openWhenReady(false));
+        entry.setOnLongClickListener(view -> { openWhenReady(true); return true; });
 
         roomOverlay = new LinearLayout(this);
         roomOverlay.setOrientation(LinearLayout.VERTICAL);
@@ -89,6 +148,12 @@ public final class PatchActivity extends UnityPlayerActivity {
         Log.i(TAG, "Overlay attached in " + getPackageName());
     }
 
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (officialData == null || !officialData.onRequestPermissionsResult(requestCode)) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        }
+    }
+
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (roomDialog == null || !roomDialog.onActivityResult(requestCode, resultCode, data)) {
             super.onActivityResult(requestCode, resultCode, data);
@@ -96,7 +161,7 @@ public final class PatchActivity extends UnityPlayerActivity {
     }
 
     void refreshImportedCharts() {
-        if (chartRefresh != null) chartRefresh.refreshCharts();
+        if (officialData != null) officialData.refreshCharts();
     }
 
     void scanImportedCharts(boolean report) {
@@ -138,6 +203,14 @@ public final class PatchActivity extends UnityPlayerActivity {
                 if (importResumed) importMain.postDelayed(scanAgain, 5000);
             });
         });
+    }
+
+    void showOfficialData() {
+        if (officialData != null) officialData.show();
+    }
+
+    void importOfficialCharts() {
+        if (officialData != null) officialData.pickCharts();
     }
 
     void showRoomChatNotice(String sender, String unread) {
@@ -182,8 +255,9 @@ public final class PatchActivity extends UnityPlayerActivity {
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        if (focused && firstFocusAt == 0) firstFocusAt = android.os.SystemClock.uptimeMillis();
         if (focused && displayRate != null) displayRate.apply();
-        if (focused && chartRefresh != null) chartRefresh.onGameFocused();
+        if (focused && officialData != null) officialData.onGameFocused();
     }
 
     @Override protected void onPause() {
@@ -221,7 +295,7 @@ public final class PatchActivity extends UnityPlayerActivity {
         importWorker.shutdownNow();
         if (displayRate != null) displayRate.close();
         if (roomDialog != null) roomDialog.close();
-        if (chartRefresh != null) chartRefresh.close();
+        if (officialData != null) officialData.close();
         super.onDestroy();
     }
 
@@ -262,7 +336,7 @@ public final class PatchActivity extends UnityPlayerActivity {
         File cache = directory == null ? null : new File(directory, "cache");
         OriginalSelection selection = OriginalSelection.read();
         String unityPath = OriginalSelection.storagePath();
-        String text = "基于 AstroDX 2.2.0.0023 的入口试验\n\n"
+        String text = "AstroDX 联机版 2.2.0.0023-r27\n\n"
                 + "应用 ID　" + getPackageName() + "\n"
                 + "联机版目录　" + directory + "\n"
                 + "Unity 存档路径　" + (unityPath == null ? "暂未读取到" : unityPath) + "\n"

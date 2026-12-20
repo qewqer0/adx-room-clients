@@ -88,7 +88,12 @@ def local_packages(project, previous):
 def prepare_maj(args):
     project = args.work / "MajdataPlay"
     os.environ["GIT_LFS_SKIP_SMUDGE"] = "1"  # Large XML documentation is not an Android build input.
-    export(args.source, REV, project, "Assets", "Packages", "ProjectSettings", "ThirdParty", "Tools", "LICENSE", ".gitattributes")
+    if args.portable_cache:
+        sys.path.insert(0, str(ASSETS.parents[2] / "launcher"))
+        import majfiles, majupm
+        majfiles.export_verified(args.source, project)
+    else:
+        export(args.source, REV, project, "Assets", "Packages", "ProjectSettings", "ThirdParty", "Tools", "LICENSE", ".gitattributes")
     source = ASSETS / "maj"
     # git archive may honor a user's Windows eol attributes even outside a checkout.
     for relative in re.findall(r"^\+\+\+ b/(.+)$", (source / "integration.patch").read_text("utf-8"), re.M):
@@ -106,6 +111,8 @@ def prepare_maj(args):
     configure_maj(project, args.server, args.edge, args.mirror)
     if args.packages_from:
         local_packages(project, args.packages_from)
+    if args.portable_cache:
+        majupm.apply(project, args.portable_cache / "maj-upm")
     print("Prepared", project, flush=True)
     return project
 
@@ -185,10 +192,78 @@ def verify(apk, tools, jdk, package):
         for name in ["classes.dex", "lib/arm64-v8a/libil2cpp.so"]:
             z.getinfo(name)
         if package == "io.chartroom.adxpatch":
+            recipe = (ASSETS / "adx/repack.py").read_text("utf-8")
+            for field in ("versionName", "versionCode"):
+                value = next(line for line in recipe.splitlines() if '("manifest", "' + field + '"):' in line)
+                expected = value.rsplit(", ", 1)[-1].split(")")[0].strip('"')
+                if f"{field}='{expected}'" not in info:
+                    raise ValueError(f"Unexpected ADX {field}")
+            z.getinfo("org/conscrypt/conscrypt.properties")
+            for abi in ["arm64-v8a", "armeabi-v7a"]:
+                for native in ["libspake2.so", "libconscrypt_jni.so"]:
+                    z.getinfo(f"lib/{abi}/{native}")
             for name in ["classes2.dex", "assets/adx-room-ui.der", "lib/arm64-v8a/libadxselection.so",
                          "lib/armeabi-v7a/libadxselection.so"]:
                 z.getinfo(name)
     print("Verified", apk, package, "SHA256", digest(apk), flush=True)
+
+
+def adx_dependencies(args, source, jar):
+    """Resolve the same dependency set for CLI and desktop. Check every file before use."""
+    from urllib.request import urlopen
+    deps = json.loads((source / "dependencies.json").read_text("utf-8"))
+    jars = [jar]
+    for dep in deps:
+        filename = dep["url"].rsplit("/", 1)[1]
+        if not re.fullmatch(r"[A-Za-z0-9._+-]+\.(aar|jar)", filename):
+            raise ValueError("Invalid dependency filename")
+        item = (args.dependencies or args.work) / filename
+        if not args.dependencies:
+            with urlopen(dep["url"], timeout=120) as response, item.open("xb") as out:
+                if urlsplit(response.geturl()).scheme != "https":
+                    raise ValueError("Insecure dependency redirect")
+                shutil.copyfileobj(response, out)
+        if not item.is_file() or digest(item) != dep["sha256"]:
+            raise ValueError(f"Missing or invalid pinned dependency: {filename}")
+        if item.suffix == ".jar":
+            jars.append(item)
+            continue
+        with ZipFile(item) as aar:
+            target = args.work / (item.stem + ".jar")
+            target.write_bytes(aar.read("classes.jar"))
+            jars.append(target)
+            if "library" in dep:
+                for abi in ["arm64-v8a", "armeabi-v7a"]:
+                    lib = dep["library"]
+                    if lib not in {"libspake2.so", "libconscrypt_jni.so"}:
+                        raise ValueError("Unexpected native library")
+                    (args.work / "native" / abi / lib).write_bytes(aar.read(f"jni/{abi}/{lib}"))
+            if dep.get("library") == "libconscrypt_jni.so":
+                with ZipFile(target) as z:
+                    (args.work / "conscrypt.properties").write_bytes(z.read("org/conscrypt/conscrypt.properties"))
+    return jars
+
+
+def configure_adx(args, source):
+    folder = source / "src/io/chartroom/adxpatch"
+    profiles = folder / "RoomServerProfiles.java"
+    mapping = {DEFAULT: args.server, EDGE: args.edge}
+    data = profiles.read_text("utf-8")
+    if any(data.count(k) != 1 for k in mapping):
+        raise ValueError("Unexpected Android room profiles")
+    data = re.sub("|".join(map(re.escape, mapping)), lambda match: mapping[match[0]], data)
+    profiles.write_text(data, encoding="utf-8", newline="\n")
+    replace(folder / "RoomClient.java", MIRROR, args.mirror)
+    if args.lan_pin:
+        import ipaddress
+        ip = ipaddress.ip_address(urlsplit(args.server).hostname)
+        networks = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+        if not any(ip in ipaddress.ip_network(net) for net in networks) or not re.fullmatch("[0-9a-fA-F]{64}", args.lan_pin):
+            raise ValueError("Expected a LAN IP and SHA-256 certificate fingerprint")
+        replace(profiles, 'SELF_HOST, ""', f'SELF_HOST, "{args.lan_pin}"')
+        replace(folder / "RoomDialog.java", 'profiles.current(previous, preferences.getString("pin", ""))',
+                'profiles.current(previous, preferences.getString("pin", RoomServerProfiles.SELF_HOST.equals(previous) ? "'
+                + args.lan_pin + '" : ""))')
 
 
 def build_adx(args):
@@ -197,7 +272,7 @@ def build_adx(args):
     work, tools = args.work, args.tools
     source = work / "addon"
     shutil.copytree(ASSETS / "adx", source)
-    replace(source / "src/io/chartroom/adxpatch/RoomServerProfiles.java", DEFAULT, args.server)
+    configure_adx(args, source)
     jdk = args.jdk / "bin"
     java = jdk / "java.exe"
     clang = args.ndk / "toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe"
@@ -218,26 +293,33 @@ def build_adx(args):
         run(clang, "--target=" + target, "-fPIC", "-shared", "-O2", "-Wall", "-Wextra", "-Werror",
             "-Wl,-z,max-page-size=16384", "-Wl,-soname,libadxselection.so", source / "native/selection.c",
             "-ldl", "-llog", "-o", native / "libadxselection.so")
+    jars = adx_dependencies(args, source, jar)
     stub, classes, dex = [work / d for d in ("stubs", "classes", "dex")]
     for path in (stub, classes, dex):
         path.mkdir()
     javac = [jdk / "javac.exe", "-encoding", "UTF-8", "-source", "8", "-target", "8", "-Xlint:-options"]
     run(*javac, "-cp", args.platform, "-d", stub, source / "compile-only/com/unity3d/player/UnityPlayerActivity.java")
-    run(*javac, "-cp", os.pathsep.join(map(str, (args.platform, stub, jar))), "-d", classes,
+    run(*javac, "-cp", os.pathsep.join(map(str, (args.platform, stub, *jars))), "-d", classes,
         *sorted((source / "src").rglob("*.java")))
     addon = work / "addon.jar"
     run(jdk / "jar.exe", "cf", addon, "-C", classes, "io")
     run(java, "-cp", tools / "lib/d8.jar", "com.android.tools.r8.D8", "--release", "--min-api", "25",
-        "--lib", args.platform, "--classpath", stub, "--output", dex, addon, jar)
+        "--lib", args.platform, "--classpath", stub, "--output", dex, addon, *jars)
+    # Persist only the local builder's own identity across versioned output directories.
+    identity = args.identity or work
+    identity.mkdir(parents=True, exist_ok=True)
+    ui_keys = identity / "room-ui-signing" if args.identity else source / ".build/room-ui-signing"
+    os.environ["ADX_ROOM_UI_LOCAL"] = str(ui_keys)
     run(sys.executable, "-B", source / "room_ui_pack.py", "init-key")
     unsigned, aligned, apk = [work / name for name in ("unsigned.apk", "aligned.apk", "ADX-LAN.apk")]
     run(sys.executable, "-B", source / "repack.py", args.source, dex, unsigned, "--native", work / "native",
-        "--room-ui-key", source / ".build/room-ui-signing/public.der")
+        "--conscrypt", work / "conscrypt.properties", "--room-ui-key", ui_keys / "public.der")
     run(tools / "zipalign.exe", "-P", "16", "4", unsigned, aligned)
-    key = work / "local-test.p12"
-    run(jdk / "keytool.exe", "-genkeypair", "-keystore", key, "-alias", "local-test", "-storetype", "PKCS12",
-        "-storepass", "android", "-keypass", "android", "-keyalg", "RSA", "-keysize", "2048",
-        "-validity", "3650", "-dname", "CN=Local Room Test")
+    key = identity / "local-test.p12"
+    if not key.exists():
+        run(jdk / "keytool.exe", "-genkeypair", "-keystore", key, "-alias", "local-test", "-storetype", "PKCS12",
+            "-storepass", "android", "-keypass", "android", "-keyalg", "RSA", "-keysize", "2048",
+            "-validity", "3650", "-dname", "CN=Local Room Test")
     run(java, "-jar", tools / "lib/apksigner.jar", "sign", "--ks", key, "--ks-key-alias", "local-test",
         "--ks-pass", "pass:android", "--v4-signing-enabled", "false", "--out", apk, aligned)
     run(tools / "zipalign.exe", "-c", "-P", "16", "4", apk)
@@ -249,6 +331,7 @@ def main():
     sub = parser.add_subparsers(dest="client", required=True)
     maj = sub.add_parser("maj")
     maj.add_argument("--unity", type=Path)
+    maj.add_argument("--portable-cache", type=Path, help="Use the bundled verified upstream ZIP and pinned UPM cache instead of Git export")
     maj.add_argument("--edge", default=EDGE, help="Optional second room server and Cloudflare archive origin")
     maj.add_argument("--mirror", default=MIRROR, help="Optional trusted ZIP mirror origin")
     maj.add_argument("--packages-from", type=Path, help="Optional trusted imported Unity project for local Git and registry packages")
@@ -257,6 +340,11 @@ def main():
     adx = sub.add_parser("adx")
     for key in ("jdk", "tools", "platform", "ndk"):
         adx.add_argument("--" + key, required=True, type=Path)
+    adx.add_argument("--edge", default=EDGE)
+    adx.add_argument("--mirror", default=MIRROR)
+    adx.add_argument("--lan-pin", help="Private LAN certificate fingerprint, only for a local IP")
+    adx.add_argument("--dependencies", type=Path, help="Optional offline cache keyed by the original filenames in dependencies.json")
+    adx.add_argument("--identity", type=Path, help="Optional private signing directory to reuse for your own devices")
     adx.add_argument("--jar", type=Path, help="Optional offline nv-websocket-client 2.14 JAR")
     for cmd in (maj, adx):
         cmd.add_argument("--work", required=True, type=Path, help="New private directory outside source and skill")
@@ -277,6 +365,8 @@ def main():
             valid = False
         if not valid:
             parser.error(f"--{option} requires an HTTPS hostname and optional port only")
+    if getattr(args, "identity", None) and (args.identity.is_relative_to(ASSETS.parent) or args.identity.is_relative_to(args.source)):
+        parser.error("Select a private signing directory outside the repository and original files")
     if args.work.is_relative_to(ASSETS.parent) or args.work.is_relative_to(args.source):
         parser.error("Keep the build directory outside both inputs")
     if args.client == "maj" and not args.prepare_only and not args.unity:

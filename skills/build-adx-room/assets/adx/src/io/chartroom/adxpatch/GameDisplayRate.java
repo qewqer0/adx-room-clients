@@ -24,7 +24,7 @@ final class GameDisplayRate implements SurfaceHolder.Callback {
 
     void apply() {
         Display display = activity.getWindowManager().getDefaultDisplay();
-        int target = ChartRefresh.configuredFrameRate(activity.getExternalFilesDir(null));
+        int target = OfficialDataSync.configuredFrameRate(activity.getExternalFilesDir(null));
         Display.Mode previous = preferredMode;
         preferredMode = null;
         Display.Mode current = display.getMode();

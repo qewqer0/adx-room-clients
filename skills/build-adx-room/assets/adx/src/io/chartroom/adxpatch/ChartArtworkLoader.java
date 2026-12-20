@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.LruCache;
 import android.widget.ImageView;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.HashSet;
 import java.util.Map;
@@ -31,6 +32,16 @@ final class ChartArtworkLoader implements AutoCloseable {
     private boolean sourceFailed;
 
     ChartArtworkLoader(Source source) { this.source = source; }
+
+    static CoverSession official(OfficialFiles files) {
+        return new CoverSession() {
+            @Override public byte[] read(String path) throws Exception {
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                return files.copy(path, bytes, IMAGE_LIMIT) > 0 ? bytes.toByteArray() : null;
+            }
+            @Override public void close() throws IOException { files.close(); }
+        };
+    }
 
     void clearPage() { visible.clear(); }
 

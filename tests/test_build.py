@@ -67,7 +67,7 @@ class BuildChecks(unittest.TestCase):
             self.assertTrue(path.with_suffix(".cs.meta").is_file(), path)
         for path in builder.ASSETS.rglob("*"):
             if path.is_file():
-                self.assertIn(path.suffix, {".java", ".c", ".inc", ".py", ".json", ".patch", ".cs", ".meta"})
+                self.assertIn(path.suffix, {".java", ".c", ".inc", ".py", ".json", ".patch", ".cs", ".meta", ".txt"})
                 path.read_text(encoding="utf-8")
 
 
