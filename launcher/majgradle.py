@@ -6,6 +6,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import shutil
 import threading
 import time
@@ -42,6 +43,29 @@ def manifest():
 def checked(p,n,h):
     return p.is_file() and not p.is_symlink() and p.stat().st_size==n and sha(p)==h
 
+def prepare_paths(repo, entries, stop):
+    # On Windows, resolving a not-yet-created path while a sibling worker makes
+    # its parents can produce an extended \\?\ path. Build the trusted directory
+    # structure once, before starting downloads. Never remove a safety check.
+    root=repo.resolve(strict=True)
+    targets={}
+    for key in entries:
+        if stop():raise SourceError('已停止。')
+        fields=key.split('/')
+        if (len(fields)!=4 or not all(re.fullmatch(r'[a-zA-Z0-9_+-][a-zA-Z0-9_+.~-]*',x) for x in fields)
+                or any(not x for x in fields[0].split('.'))):
+            raise SourceError('Android 依赖路径格式异常。')
+        group,artifact,version,filename=fields
+        relative='/'.join([group.replace('.','/'),artifact,version,filename])
+        dest=repo/relative
+        if not dest.resolve().is_relative_to(root) or dest.is_symlink():
+            raise SourceError('Android 依赖缓存路径异常。')
+        dest.parent.mkdir(exist_ok=True,parents=True)
+        if not dest.parent.resolve(strict=True).is_relative_to(root):
+            raise SourceError('Android 依赖目录超出缓存范围。')
+        targets[key]=(dest,relative)
+    return targets
+
 def prepare(run,notify,stop,*,use_cache=True):
     entries=manifest()
     repo=run/'repo'
@@ -50,6 +74,7 @@ def prepare(run,notify,stop,*,use_cache=True):
     repo.mkdir(exist_ok=True,parents=True)
     if repo.resolve().parent!=run.resolve() or user.resolve().parent!=run.resolve():
         raise SourceError('Android 构建缓存目录异常。')
+    targets=prepare_paths(repo,entries,stop)
     count=len(entries)
     size=sum(v[0] for v in entries.values())
     abort=threading.Event()
@@ -91,13 +116,11 @@ def prepare(run,notify,stop,*,use_cache=True):
     def fetch(key):
         cancel()
         group,artifact,version,filename=key.split('/')
-        url='/'.join([group.replace('.','/'),artifact,version,filename])
+        dest,url=targets[key]
         n,h=entries[key]
-        dest=repo/url
         if not dest.resolve().is_relative_to(repo.resolve()) or dest.is_symlink():
             raise SourceError('Android 依赖缓存路径异常。')
         if checked(dest,n,h):return (n,'verified')
-        dest.parent.mkdir(exist_ok=True,parents=True)
         part=dest.with_name(dest.name+'.partial')
         if part.is_symlink() or (part.is_file() and part.stat().st_nlink!=1):raise SourceError('Android 依赖临时路径异常。')
         # Examine only the requested version. Never read account or init files.
