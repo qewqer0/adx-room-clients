@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.chartroom.importqa.tests">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+    <application android:label="ADX import tests" android:allowBackup="false">
+        <activity android:name="io.chartroom.adxpatch.OfficialImportRegression"
+            android:exported="true" />
+    </application>
+</manifest>

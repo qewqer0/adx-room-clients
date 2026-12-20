@@ -15,7 +15,8 @@ description: 在 Windows 上从用户提供的 AstroDX 2.2.0.0023 原版 APK 或
 
 - 从使用者指定的仓库读取当前提交。先执行 git status 和 git rev-parse HEAD，核对 skills/build-adx-room/assets/adx/repack.py 中的清单版本以及 scripts/build.py 中的 MAJ_VERSION 和 MAJ_VERSION_CODE。之前的对话、已安装的 Skill 或旧 APK 文件名可能已过期。
 - 使用群文件时直接运行同一份 START.cmd，记录界面显示的来源、两端版本、Git 提交和最后的 .build.json。仅“GitHub 已同步”表示本次完成了在线检查。不要从旧安装包名称推断构建成功。
-- 本次公开源码基线为 ADX r28 与 Maj r35。开发修改和发布步骤见仓库 launcher/README.md。个人预设、发行签名、口令和真实域名不能混入公开提交。
+- 本次公开源码基线为 ADX r29 与 Maj r35。开发修改和发布步骤见仓库 launcher/README.md。个人预设、发行签名、口令和真实域名不能混入公开提交。
+- ADX 导入官方谱面时，成绩同步可单独跳过。若看到「来源成绩缓存格式暂无法同步」且没有导入文件，先检查是否仍在用 r28 或更早版本。使用同签名 r29 及以上版本重试，保留原版与联机版数据，不要要求玩家清空缓存。
 
 ## 输入是原版 APK
 

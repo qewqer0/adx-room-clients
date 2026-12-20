@@ -86,7 +86,7 @@ final class OfficialDataSync {
                 File old = new File(previous, "settings.json");
                 if (old.isFile()) copyFile(old, settings, JSON_LIMIT);
             }
-            mergeData(previous, local, previous, false);
+            mergeCache(new File(previous, "cache"), new File(local, "cache"), previous, local, null);
             prefs.edit().putBoolean("migratedSharedData", true).apply();
         }
     }
@@ -100,11 +100,12 @@ final class OfficialDataSync {
             File staged = new File(activity.getFilesDir(), STAGED);
             try {
                 if (staged.isDirectory()) {
-                    mergeData(staged, local, null, true);
+                    mergeSettings(staged, local);
+                    mergeCache(new File(staged, "cache"), new File(local, "cache"), null, local, null);
                     remove(staged);
                 }
                 File shizukuCache = new File(activity.getFilesDir(), SHIZUKU_CACHE);
-                mergeCache(shizukuCache, new File(local, "cache"), null, local, false);
+                mergeCache(shizukuCache, new File(local, "cache"), null, local, null);
             } catch (Exception error) {
                 Log.w(TAG, "Could not apply pending game data", error);
                 Toast.makeText(activity, "部分官方版数据未能同步，可在联机菜单里重试", Toast.LENGTH_LONG).show();
@@ -138,7 +139,7 @@ final class OfficialDataSync {
         List<String> labels = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
         labels.add("读取官方版设置与最佳成绩");
-        actions.add(() -> run(files -> importOfficial(files, Collections.emptyList())));
+        actions.add(() -> run("正在读取官方版设置与成绩…", this::importSettings));
         labels.add("导入官方谱面");
         actions.add(this::pickCharts);
         new AlertDialog.Builder(activity, THEME).setTitle("沿用官方版数据")
@@ -147,16 +148,18 @@ final class OfficialDataSync {
     }
 
     void pickCharts() {
-        run(files -> {
+        run("正在读取官方版谱面列表…", files -> {
             List<String> paths = new ArrayList<>();
             collectCharts(files, "levels", paths, 0);
             Map<String, JSONObject> metadata = paths.isEmpty() ? Collections.emptyMap() : chartMetadata(files);
             List<ChartPicker.Chart> charts = new ArrayList<>(paths.size());
+            Map<String, String> dataNames = new HashMap<>();
             for (String path : paths) {
                 JSONObject level = metadata.get(path);
                 charts.add(officialChart(files, path, level));
+                if (level != null && level.has("data")) dataNames.put(path, level.optString("data"));
             }
-            activity.runOnUiThread(() -> showOfficialCharts(charts));
+            activity.runOnUiThread(() -> showOfficialCharts(charts, dataNames));
             return "";
         });
     }
@@ -165,12 +168,6 @@ final class OfficialDataSync {
         File root = activity.getExternalFilesDir(null);
         if (root == null) throw new IOException("补丁版存档暂不可用");
         return root;
-    }
-
-    private void stage(File source, File local) throws Exception {
-        File staged = new File(activity.getFilesDir(), STAGED);
-        mkdir(staged);
-        mergeData(source, staged, source, true, local, true);
     }
 
     private static void collectCharts(OfficialFiles files, String path, List<String> result,
@@ -264,65 +261,69 @@ final class OfficialDataSync {
         return new ChartPicker.Chart(path, title, cover, levels);
     }
 
-    private void showOfficialCharts(List<ChartPicker.Chart> charts) {
+    private void showOfficialCharts(List<ChartPicker.Chart> charts, Map<String, String> dataNames) {
         if (closed || activity.isFinishing()) return;
         if (charts.isEmpty()) {
             toast("官方版谱面目录没有可导入的谱面");
             return;
         }
         ChartPicker.show(activity, "选择要导入的官方谱面", "导入", charts, () -> ChartArtworkLoader.official(access.open()),
-                Collections.emptyList(), selected -> run(files -> importOfficial(files, selected)));
+                Collections.emptyList(), selected -> {
+                    if (!selected.isEmpty()) run("正在导入 " + selected.size() + " 张谱面…",
+                            files -> importCharts(files, selected, dataNames));
+                });
     }
 
-    private String importOfficial(OfficialFiles files, List<String> charts) throws Exception {
+    private String importSettings(OfficialFiles files) throws Exception {
         File incoming = new File(activity.getCacheDir(), "adx-official-" + UUID.randomUUID());
+        try {
+            boolean settings = download(files, incoming, "settings.json", JSON_LIMIT) >= 0;
+            if (settings) mergeSettings(incoming, new File(activity.getFilesDir(), STAGED));
+            String scores = stageScores(files, incoming, local(), Collections.emptyMap());
+            if (!settings && scores.isEmpty()) throw new IOException("找不到官方版设置和成绩缓存");
+            if (!settings) return scores;
+            return "已读取官方版设置，重启联机版后生效" + (scores.isEmpty() ? "" : " · " + scores);
+        } finally {
+            remove(incoming);
+        }
+    }
+
+    private String importCharts(OfficialFiles files, List<String> charts, Map<String, String> dataNames)
+            throws Exception {
+        File incoming = new File(activity.getCacheDir(), "adx-official-" + UUID.randomUUID());
+        File scratch = new File(incoming, "chart-copy");
         Change changes = new Change();
+        Map<String, String> hashes = new HashMap<>();
         int processed = 0;
         try {
-            mkdir(incoming);
-            File settings = new File(incoming, "settings.json");
-            File cache = new File(incoming, "cache");
-            boolean settingsOnly = charts.isEmpty();
-            boolean hasSettings = settingsOnly && download(files, incoming, "settings.json", JSON_LIMIT) >= 0;
-            boolean hasCache = download(files, incoming, "cache", JSON_LIMIT) >= 0;
-            if (settingsOnly && !hasSettings && !hasCache) throw new IOException("找不到官方版设置和成绩缓存");
-            if (hasSettings) gameSettings(settings);
-            JSONObject cachedLevels = null;
-            if (hasCache) {
-                JSONObject cached = new CacheJson().read(cache);
-                if (cached.optInt("version") != 4) throw new IOException("来源成绩缓存格式暂无法同步");
-                cachedLevels = cached.optJSONObject("level_metadata");
-            }
             File local = local();
-            if (!settingsOnly) {
-                File scratch = new File(incoming, "chart-copy");
-                for (String chart : charts) {
-                    String dir = "levels/" + chart;
-                    try {
-                        downloadChart(files, scratch, dir, ARCHIVE_LIMIT, 0);
-                        if (!checked(scratch, dir + "/maidata.txt").isFile()) {
-                            throw new IOException("谱面缺少 maidata.txt · " + chart);
-                        }
-                        boolean reused = reuseOfficialChart(scratch, local, chart, changes);
-                        JSONObject level = cachedLevels == null ? null : cachedLevels.optJSONObject(chart);
-                        if (!reused && level != null) {
-                            String data = dir + "/" + level.optString("data", "maidata.txt");
-                            File original = checked(scratch, data);
-                            if (original.isFile()) copyFile(original, checked(incoming, data), ARCHIVE_LIMIT);
-                        }
-                        processed++;
-                    } finally {
-                        remove(scratch);
+            for (String chart : charts) {
+                String dir = "levels/" + chart;
+                try {
+                    downloadChart(files, scratch, dir, ARCHIVE_LIMIT, 0);
+                    File folder = checked(scratch, dir);
+                    if (!checked(folder, "maidata.txt").isFile()) {
+                        throw new IOException("谱面缺少 maidata.txt · " + chart);
                     }
+                    if (!reuseOfficialChart(scratch, local, chart, changes)) {
+                        // Keep only a digest of the original chart for the later, optional score match.
+                        String data = dataNames.getOrDefault(chart, "maidata.txt");
+                        try {
+                            File original = checked(folder, data);
+                            if (original.isFile()) hashes.put(chart + "/" + data, fingerprint(original));
+                        } catch (Exception error) {
+                            Log.w(TAG, "Could not verify a chart for score matching", error);
+                        }
+                    }
+                    processed++;
+                } finally {
+                    remove(scratch);
                 }
             }
-            stage(incoming, local);
-            if (hasCache) copyFile(cache, new File(activity.getFilesDir(), SHIZUKU_CACHE), JSON_LIMIT);
-            if (settingsOnly) return "已读取官方版数据 · 完全关闭并重新打开联机版，应用设置和能匹配的最佳成绩";
-            return "已处理 " + charts.size() + " 张谱面 · 新增 " + changes.files + " 个文件"
+            String scores = stageScores(files, incoming, local, hashes);
+            return "已处理 " + processed + " 张谱面 · 新增 " + changes.files + " 个文件"
                     + (changes.reused == 0 ? "" : " · 已复用 " + changes.reused + " 张本地同谱")
-                    + (hasCache ? " · 重新打开联机版后应用最佳成绩" : "")
-                    + conflictMessage(changes);
+                    + conflictMessage(changes) + (scores.isEmpty() ? "" : " · " + scores);
         } catch (Exception error) {
             if (processed == 0) throw error;
             String detail = error instanceof IOException ? error.getMessage() : "无法完成官方谱面导入";
@@ -330,6 +331,29 @@ final class OfficialDataSync {
         } finally {
             if (changes.files > 0) activity.runOnUiThread(this::refreshCharts);
             remove(incoming);
+        }
+    }
+
+    // Read scores last. Even an interrupted transfer must not invalidate a chart or settings import.
+    private String stageScores(OfficialFiles files, File incoming, File local, Map<String, String> hashes) {
+        try {
+            if (download(files, incoming, "cache", JSON_LIMIT) < 0) return "";
+            File source = new File(incoming, "cache");
+            File staged = new File(activity.getFilesDir(), STAGED + "/cache");
+            if (!mergeCache(source, staged, null, local, hashes)) return "";
+            try {
+                copyFile(source, new File(activity.getFilesDir(), SHIZUKU_CACHE), JSON_LIMIT);
+            } catch (Exception error) {
+                Log.w(TAG, "Could not retain scores for later matching", error);
+                return "未能保存完整成绩缓存，部分成绩可能无法同步";
+            }
+            return "重启联机版后同步匹配的最佳成绩";
+        } catch (IncompatibleCache error) {
+            Log.w(TAG, "Skipping incompatible scores", error);
+            return "成绩缓存格式不兼容，已跳过成绩同步";
+        } catch (Exception error) {
+            Log.w(TAG, "Could not prepare optional scores", error);
+            return "成绩缓存读写失败，已跳过成绩同步";
         }
     }
 
@@ -368,36 +392,25 @@ final class OfficialDataSync {
         });
     }
 
-    private static void mergeData(File source, File target, File sourceLevels, boolean settings)
-            throws Exception {
-        mergeData(source, target, sourceLevels, settings, target, false);
-    }
-
-    private static void mergeData(File source, File target, File sourceLevels, boolean settings,
-                                  File actualTarget, boolean staging) throws Exception {
-        if (settings) {
-            JSONObject incoming = gameSettings(new File(source, "settings.json"));
-            if (incoming != null) {
-                File file = new File(target, "settings.json");
-                JSONObject current = file.isFile() ? readJson(file) : new JSONObject();
-                Iterator<String> groups = incoming.keys();
-                while (groups.hasNext()) {
-                    String key = groups.next();
-                    JSONObject changed = incoming.getJSONObject(key);
-                    JSONObject group = current.optJSONObject(key);
-                    if (group == null) group = new JSONObject();
-                    Iterator<String> entries = changed.keys();
-                    while (entries.hasNext()) {
-                        String entry = entries.next();
-                        group.put(entry, changed.get(entry));
-                    }
-                    current.put(key, group);
-                }
-                write(file, current.toString().getBytes(StandardCharsets.UTF_8));
+    private static void mergeSettings(File source, File target) throws Exception {
+        JSONObject incoming = gameSettings(new File(source, "settings.json"));
+        if (incoming == null) return;
+        File file = new File(target, "settings.json");
+        JSONObject current = file.isFile() ? readJson(file) : new JSONObject();
+        Iterator<String> groups = incoming.keys();
+        while (groups.hasNext()) {
+            String key = groups.next();
+            JSONObject changed = incoming.getJSONObject(key);
+            JSONObject group = current.optJSONObject(key);
+            if (group == null) group = new JSONObject();
+            Iterator<String> entries = changed.keys();
+            while (entries.hasNext()) {
+                String entry = entries.next();
+                group.put(entry, changed.get(entry));
             }
+            current.put(key, group);
         }
-        mergeCache(new File(source, "cache"), new File(target, "cache"), sourceLevels, actualTarget,
-                staging);
+        write(file, current.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     private static JSONObject gameSettings(File file) throws Exception {
@@ -429,16 +442,24 @@ final class OfficialDataSync {
         return new JSONObject(text.startsWith("\ufeff") ? text.substring(1) : text);
     }
 
-    private static void mergeCache(File source, File target, File sourceLevels, File actualTarget,
-                                   boolean staging) throws Exception {
-        if (!source.isFile()) return;
+    private static final class IncompatibleCache extends IOException {
+        IncompatibleCache() { super("成绩缓存格式不兼容"); }
+    }
+
+    // A non-null hash map identifies an import. Never trust a staged marker from the official cache.
+    private static boolean mergeCache(File source, File target, File sourceLevels, File actualTarget,
+                                      Map<String, String> imported) throws Exception {
+        if (!source.isFile()) return false;
+        boolean staging = imported != null;
         CacheJson numbers = new CacheJson();
-        JSONObject incoming = numbers.read(source);
-        if (incoming.optInt("version") != 4) throw new IOException("来源成绩缓存格式暂无法同步");
+        JSONObject incoming = numbers.readScores(source);
         JSONObject levels = incoming.getJSONObject("level_metadata");
-        if (levels.length() == 0) return;
-        JSONObject current = target.isFile() ? numbers.read(target) : null;
-        if (current != null && current.optInt("version") != 4) throw new IOException("目标成绩缓存格式暂无法同步");
+        if (levels.length() == 0) return false;
+        if (staging) {
+            File active = new File(actualTarget, "cache");
+            if (active.isFile()) numbers.readScores(active);
+        }
+        JSONObject current = target.isFile() ? numbers.readScores(target) : null;
         if (current == null) current = new JSONObject().put("version", 4).put("cache_hash", incoming.getString("cache_hash"))
                 .put("level_metadata", new JSONObject());
         JSONObject targetLevels = current.getJSONObject("level_metadata");
@@ -457,9 +478,9 @@ final class OfficialDataSync {
                 String key = chartKey(difficulty);
                 if (!key.isEmpty()) byChart.computeIfAbsent(key, k -> new ArrayList<>()).add(difficulty);
             }
-            String installedPath = sharedPath(path);
+            String installedPath = staging ? officialChartFolder(path) : sharedPath(path);
             if (targetLevels.has(installedPath)) continue;
-            String verifiedHash = verifiedLevel(sourceLevels, actualTarget, path, installedPath, level);
+            String verifiedHash = verifiedLevel(sourceLevels, actualTarget, path, installedPath, level, imported);
             if (verifiedHash == null) continue;
             if (!installedPath.equals(path)) level.put("path", installedPath);
             if (level.has("data")) level.put("data", sharedPath(level.getString("data")));
@@ -491,12 +512,12 @@ final class OfficialDataSync {
                 }
             }
         }
-        if (!modified) return;
-        write(target, numbers.encode(current));
+        if (modified) write(target, numbers.encode(current));
+        return true;
     }
 
     private static String verifiedLevel(File source, File target, String relative, String installed,
-                                        JSONObject level) throws Exception {
+                                        JSONObject level, Map<String, String> imported) throws Exception {
         String metadataPath = level.optString("path", relative);
         if (!metadataPath.equals(relative)) return null;
         String chartFile = level.optString("data", "maidata.txt");
@@ -504,7 +525,8 @@ final class OfficialDataSync {
         File localChart = checked(localLevels, installed + "/" + sharedPath(chartFile));
         if (!localChart.isFile()) return null;
         if (source == null) {
-            String expected = level.optString(STAGED_CHART_HASH);
+            String expected = imported == null ? level.optString(STAGED_CHART_HASH)
+                    : imported.getOrDefault(relative + "/" + chartFile, "");
             return expected.isEmpty() || !expected.equals(fingerprint(localChart)) ? null : expected;
         }
         File sourceChart = checked(new File(source, "levels"), relative + "/" + chartFile);
@@ -540,6 +562,14 @@ final class OfficialDataSync {
         // Protect large integer tokens during editing and restore them before writing the game cache.
         private final String marker = "adx-cache-integer-" + UUID.randomUUID() + "-";
         private final Pattern encoded = Pattern.compile("\"" + Pattern.quote(marker) + "(-?[0-9]+)\"");
+
+        JSONObject readScores(File file) throws Exception {
+            JSONObject cache = read(file);
+            if (cache.optDouble("version", -1) != 4 || cache.optJSONObject("level_metadata") == null) {
+                throw new IncompatibleCache();
+            }
+            return cache;
+        }
 
         JSONObject read(File file) throws Exception {
             Inflater inflater = new Inflater(true);
@@ -579,9 +609,21 @@ final class OfficialDataSync {
         }
     }
 
+    // The game scans only immediate children of levels. A wrapper directory without
+    // its own maidata.txt is moved wholesale to failed-installs during a refresh.
+    private static String officialChartFolder(String chart) throws Exception {
+        int slash = chart.lastIndexOf('/');
+        if (slash < 0) return sharedName(chart);
+        String leaf = sharedName(chart.substring(slash + 1));
+        // Keep distinct same-named songs from different packs and cap the UTF-8 name length.
+        if (leaf.codePointCount(0, leaf.length()) > 48) leaf = leaf.substring(0, leaf.offsetByCodePoints(0, 48));
+        byte[] hash = MessageDigest.getInstance("SHA-256").digest(chart.getBytes(StandardCharsets.UTF_8));
+        return "官方谱面-" + RoomClient.hex(hash).substring(0, 16) + " · " + leaf.trim();
+    }
+
     private static boolean reuseOfficialChart(File scratch, File local, String chart, Change changes) throws Exception {
         File levels = checked(local, "levels").getCanonicalFile();
-        File preferred = checked(levels, sharedPath(chart));
+        File preferred = checked(levels, officialChartFolder(chart));
         File incoming = checked(scratch, "levels/" + chart);
         synchronized (LocalChartIndex.INSTALL) {
             File duplicate = LocalChartIndex.find(levels, incoming, preferred);
@@ -591,7 +633,7 @@ final class OfficialDataSync {
                 return true;
             }
             LocalChartIndex.libraryChanged();
-            copyLibrary(scratch, local, changes);
+            copyFolder(scratch, incoming, preferred, changes, 0);
             return false;
         }
     }
@@ -714,10 +756,10 @@ final class OfficialDataSync {
         file.delete();
     }
 
-    private void run(Operation operation) {
+    private void run(String progress, Operation operation) {
         if (closed || running) return;
         running = true;
-        toast("正在同步游戏数据…");
+        toast(progress);
         worker.execute(() -> {
             String result = "";
             boolean setup = false;
