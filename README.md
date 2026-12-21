@@ -2,7 +2,7 @@
 
 ## MajdataPlay 联机修改版源码下载
 
-**[下载 MajdataPlay 完整对应源码 ZIP](https://github.com/qewqer0/adx-room-clients/releases/download/maj-2.1.3-r36/MajdataPlay-Online-2.1.3-r36-source.zip)** · [版本与校验值](MAJ-SOURCE.md) · [发布页](https://github.com/qewqer0/adx-room-clients/releases/tag/maj-2.1.3-r36) · [GPL-3.0 许可](LICENSE)
+**[下载 MajdataPlay 完整对应源码 ZIP](https://github.com/qewqer0/adx-room-clients/releases/download/maj-2.1.3-r36/MajdataPlay-Online-2.1.3-r36-source.zip)** · [版本与校验值](MAJ-SOURCE.md) · [发布页](https://github.com/qewqer0/adx-room-clients/releases/tag/maj-2.1.3-r36) · [Maj 的 GPL-3.0 许可](skills/build-adx-room/assets/maj/LICENSE.txt)
 
 2026-12-20 更新。qewqer0 基于 TeamMajdata 的 MajdataPlay 制作了非官方安卓联机修改版。**r36** 的 Unity 工程可直接查看，源码包还可以还原 **r35、r34、r31、lan.30、lan.29**。按手机应用信息中的版本选择，早期同名 APK 可按 SHA-256 对照。解压后先看 `README.txt`。
 
@@ -63,6 +63,16 @@ Maj r36 包括服务器预设、注册登录和改密、在线谱库、下载查
 
 ## 许可与来源
 
-本仓库的客户端源码和构建工具按 [GPL-3.0](LICENSE) 提供。Maj 部分基于 TeamMajdata/MajdataPlay，修改内容见补丁及新增源文件。ADX 部分只提供附加模块和本地构建流程，不包含 AstroDX 本体或其美术资源。请使用有权使用的原始输入。第三方组件保留各自许可，包括 [nv-websocket-client 2.14](https://github.com/TakahikoKawasaki/nv-websocket-client)（Apache-2.0）。
+本仓库按组件分别授权。根目录的 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE) 只适用于独立原创部分。这份许可不向 Anthropic、其关联公司、代表它们行事的人员，以及由它们拥有、运营或控制并为它们利益运行的项目和系统授予使用权。具体范围见第 2 节。
+
+| 内容 | 适用许可 |
+| --- | --- |
+| [ADX 独立附加模块](skills/build-adx-room/assets/adx)、[ADX 测试](tests/android)、通用启动器和其他独立原创工具及文档 | [MITNC-1.0](LICENSE) |
+| [MajdataPlay 联机修改版](MAJ-SOURCE.md)、[集成补丁与新增文件](skills/build-adx-room/assets/maj)、[构建脚本](skills/build-adx-room/scripts)、[还原脚本](source-tools) 和 Maj 专用的构建与测试材料 | [GNU GPL 第 3 版](skills/build-adx-room/assets/maj/LICENSE.txt)，保留上游许可及第三方声明 |
+| AstroDX 游戏本体、游戏资源和第三方依赖 | 由各自的权利人授权 |
+
+**MajdataPlay 及其对应源码不受 MITNC 的排除条款限制。** Maj 专用材料包括 `launcher/maj*.py`、`launcher/guide/` 下的 Maj 依赖清单和 `tests/test_maj_release.py`。发布 Maj 修改版时，请一并提供[对应源码和许可](MAJ-SOURCE.md)。
+
+ADX 部分只提供附加模块和本地构建流程，不包含 AstroDX 本体或其美术资源。请使用有权使用的原始输入。第三方组件保留各自许可，包括 [nv-websocket-client 2.14](https://github.com/TakahikoKawasaki/nv-websocket-client)（Apache-2.0）。
 
 ADX 的其他依赖与许可见 [第三方说明](skills/build-adx-room/assets/adx/wireless-dependencies.txt)。

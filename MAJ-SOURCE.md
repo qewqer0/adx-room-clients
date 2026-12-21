@@ -1,6 +1,6 @@
 # MajdataPlay 联机修改版 · 对应源码
 
-**[完整 Unity 工程和历史版本源码](https://github.com/qewqer0/adx-room-clients/releases/download/maj-2.1.3-r36/MajdataPlay-Online-2.1.3-r36-source.zip)** · [发布和校验页](https://github.com/qewqer0/adx-room-clients/releases/tag/maj-2.1.3-r36) · [GPL 第 3 版](LICENSE)
+**[完整 Unity 工程和历史版本源码](https://github.com/qewqer0/adx-room-clients/releases/download/maj-2.1.3-r36/MajdataPlay-Online-2.1.3-r36-source.zip)** · [发布和校验页](https://github.com/qewqer0/adx-room-clients/releases/tag/maj-2.1.3-r36) · [GPL 第 3 版](skills/build-adx-room/assets/maj/LICENSE.txt)
 
 2026-12-20，qewqer0。基于 [TeamMajdata/MajdataPlay 的固定提交](https://github.com/TeamMajdata/MajdataPlay/tree/f854bc47c71bac056c53cbed23f1f7785badac0e) 制作的非官方安卓联机修改版。感谢原项目作者和所有贡献者。修改版沿用 GPL-3.0，保留原有版权说明和依赖许可。
 
@@ -53,7 +53,7 @@ python -B build_maj_source.py --version r36 --out D:\Work\Maj36 --bundled-upm --
 
 - [联机代码和新增测试](skills/build-adx-room/assets/maj/overlay/Assets) · [工程接入补丁](skills/build-adx-room/assets/maj/integration.patch) · [Git 路线构建脚本](skills/build-adx-room/scripts/build.py) · [发行包还原脚本](source-tools/build_maj_source.py)
 - Git 方式先读 [构建说明](skills/build-adx-room/SKILL.md)。完整附件已应用修改，打开其中的工程无需再次应用补丁。
-- 分享安装包时，请把匹配的源码压缩包和许可一并提供给接收者，或在安装包下载位置醒目提供可免费取得对应源码的链接，并保持可用。详见 [GPL 第 3 版第 5、6 节](LICENSE)。
+- 分享安装包时，请把匹配的源码压缩包和许可一并提供给接收者，或在安装包下载位置醒目提供可免费取得对应源码的链接，并保持可用。详见 [GPL 第 3 版第 5、6 节](skills/build-adx-room/assets/maj/LICENSE.txt)。
 - 本页的源码包针对 MajdataPlay 联机修改版。独立的 AstroDX 本体不包含在内。
 
-**English** — [Download the complete MajdataPlay Online source archive](https://github.com/qewqer0/adx-room-clients/releases/download/maj-2.1.3-r36/MajdataPlay-Online-2.1.3-r36-source.zip). It contains the r36 Unity project and source files for r35, r34, r31, lan.30 and lan.29. Run `python build_maj_source.py --version r34 --out D:\Work\Maj34` to export an earlier tree. See LICENSE for GPLv3 and SOURCES.md in the archive for attribution.
+**English** — [Download the complete MajdataPlay Online source archive](https://github.com/qewqer0/adx-room-clients/releases/download/maj-2.1.3-r36/MajdataPlay-Online-2.1.3-r36-source.zip). It contains the r36 Unity project and source files for r35, r34, r31, lan.30 and lan.29. Run `python build_maj_source.py --version r34 --out D:\Work\Maj34` to export an earlier tree. See the [GPLv3 license](skills/build-adx-room/assets/maj/LICENSE.txt) and SOURCES.md in the archive for attribution. The MITNC terms for independent components do not apply to MajdataPlay or its corresponding source.
