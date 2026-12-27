@@ -77,6 +77,51 @@ final class RoomDialog {
     private final List<Button> actions = new ArrayList<>();
     private RoomClient client;
     private JSONObject room;
+    // Keep the room's wire chartId unchanged. This value only controls our Unity selection.
+    private int personalSlot;
+
+    private int playSlot(JSONObject song) {
+        JSONObject slots = song.optJSONObject("options");
+        return personalSlot > 0 && slots != null && slots.has(Integer.toString(personalSlot))
+                ? personalSlot : song.optInt("difficulty", -1);
+    }
+
+    private static String slotText(int slot, String value) {
+        String[] names = { "", "Easy", "Basic", "Advanced", "Expert", "Master", "Re:Master", "宴", "自定义" };
+        return (slot > 0 && slot < names.length ? names[slot] : "档位 " + slot) + " · " + value;
+    }
+
+    private void chooseDifficulty(String id) {
+        if (!lobby() || randomRoom() || ready() || busy || preparing || !id.equals(room.optString("chartId"))) return;
+        JSONObject song = room.optJSONObject("song");
+        JSONObject opts = song.optJSONObject("options");
+        List<Integer> available = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        int selected = -1;
+        for (int i = 1; i <= (client.isCloud() ? 7 : 8); i++) {
+            String value = opts.optString(Integer.toString(i), "").trim();
+            if (value.isEmpty()) continue;
+            if (i == playSlot(song)) selected = available.size();
+            available.add(i);
+            labels.add(slotText(i, value) + (i == song.optInt("difficulty") ? "（默认）" : ""));
+        }
+        RoomClient owner = client;
+        new AlertDialog.Builder(activity, THEME).setTitle("我的难度 · 仅对自己生效")
+                .setSingleChoiceItems(labels.toArray(new String[0]), selected, (picker, index) -> {
+                    picker.dismiss();
+                    if (owner != client || !lobby() || busy || preparing || ready() || !id.equals(room.optString("chartId"))) return;
+                    int next = available.get(index);
+                    JSONObject current = room.optJSONObject("song");
+                    if (playSlot(current) == next || !current.optJSONObject("options").has(Integer.toString(next))) return;
+                    personalSlot = next;
+                    readyAfterPrepare = false;
+                    setStatus("已选择 " + labels.get(index));
+                    render();
+                    if (current.optString("id").equals(downloadedHash) && downloadedDirectory != null) {
+                        prepareDownloadedSelection();
+                    }
+                }).setNegativeButton("取消", null).show();
+    }
     private String code;
     private String token;
     private String key;
@@ -863,11 +908,24 @@ final class RoomDialog {
         track.addView(title);
         String artist = song.optString("artist");
         if (!artist.isEmpty()) RoomStyle.add(track, RoomStyle.text(activity, artist, 13, RoomStyle.MUTED, false), 3);
-        String difficulty = options.optString(song.optString("difficulty"));
+        int slot = playSlot(song);
+        String difficulty = options.optString(Integer.toString(slot));
         if (!difficulty.isEmpty()) {
             LinearLayout.LayoutParams tag = new LinearLayout.LayoutParams(-2, -2);
             tag.topMargin = dp(8);
-            track.addView(RoomStyle.badge(activity, "难度 " + difficulty, RoomStyle.ACCENT), tag);
+            if (lobby() && !randomRoom() && options.length() > 1 && !ready()) {
+                String currentId = room.optString("chartId");
+                Button choose = button("我的难度 · " + slotText(slot, difficulty) + " ▾",
+                        () -> chooseDifficulty(currentId));
+                choose.setTextSize(13);
+                choose.setAllCaps(false);
+                tag.width = -1;
+                track.addView(choose, tag);
+            } else {
+                track.addView(RoomStyle.badge(activity, "我的难度 · " + slotText(slot, difficulty), RoomStyle.ACCENT), tag);
+                if (lobby() && !randomRoom() && options.length() > 1 && ready())
+                    RoomStyle.add(track, RoomStyle.text(activity, "取消准备后可切换", 12, RoomStyle.MUTED, false), 3);
+            }
         }
         chart.addView(track, new LinearLayout.LayoutParams(0, -2, 1));
         return chart;
@@ -1534,7 +1592,7 @@ final class RoomDialog {
         if (selection == null || room == null) return null;
         JSONObject song = room.optJSONObject("song");
         String hash = song.optString("id");
-        if (selection.id != song.optInt("difficulty", -1)) return null;
+        if (selection.id != playSlot(song)) return null;
         if (hash.equals(publishedHash) && selection.key().equals(publishedSelection)) return selection;
         if (hash.equals(downloadedHash) && downloadedDirectory != null) {
             try {
@@ -1878,7 +1936,7 @@ final class RoomDialog {
                     String levels = new File(root, "levels").getCanonicalPath() + File.separator;
                     if (downloadedDirectory.startsWith(levels)) {
                         String relative = downloadedDirectory.substring(levels.length()).replace(File.separatorChar, '/');
-                        OriginalSelection.selectChart(relative, room.optJSONObject("song").optInt("difficulty", -1));
+                        OriginalSelection.selectChart(relative, playSlot(room.optJSONObject("song")));
                     }
                 } catch (java.io.IOException inaccessible) {
                     Log.w("AdxSelection", "Unable to resolve the original level directory", inaccessible);
@@ -1918,6 +1976,7 @@ final class RoomDialog {
         if (client != null) client.close();
         client = null;
         room = null;
+        personalSlot = 0;
         code = token = key = downloadedHash = downloadedDirectory = null;
         publishedSelection = publishedHash = coverHash = null;
         prefetchedChart = null;
@@ -2038,7 +2097,10 @@ final class RoomDialog {
             catch (org.json.JSONException error) { return; }
         }
         boolean wasLobby = lobby();
-        if (room != null && !room.optString("chartId").equals(next.optString("chartId"))) cancelPreparation();
+        if (room == null || !room.optString("chartId").equals(next.optString("chartId"))) {
+            if (room != null) cancelPreparation();
+            personalSlot = 0;
+        }
         room = next;
         code = next.optString("code");
         boolean notified = chat.observe(next, resumed);

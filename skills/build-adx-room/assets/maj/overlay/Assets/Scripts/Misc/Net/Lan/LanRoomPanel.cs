@@ -68,6 +68,9 @@ namespace MajdataPlay.Net.Lan
         private RawImage _cover = null!;
         /// <summary>Native difficulty badge with separate difficulty and level text.</summary>
         private Image _difficultyBadge = null!;
+        private Button _myLevel = null!;
+        private RectTransform? _levelSheet;
+        private string _sheetChart = string.Empty;
         private TMP_Text _difficultyName = null!, _difficultyLevel = null!;
         /// <summary>Fields for the provisioned server and player nickname.</summary>
         private TMP_InputField _address = null!, _name = null!, _code = null!, _password = null!;
@@ -345,6 +348,7 @@ namespace MajdataPlay.Net.Lan
             });
             _room = Rect("Room", card, 0, 0, 680, 552);
             BuildSongHeader(_room);
+            _myLevel = ButtonAt(_room, T("我的难度", "My difficulty"), 190, -101, 254, 44, OpenPlaySlots);
             _phase = LineLabel(_room, 470, -64, 184, 31, 17);
             _phase.alignment = TextAlignmentOptions.Midline;
             Rect("Phase background", _room, 470, -64, 184, 31).gameObject.AddComponent<Image>().color = ButtonColor;
@@ -614,6 +618,43 @@ namespace MajdataPlay.Net.Lan
             badge.gameObject.SetActive(false);
         }
 
+        private void ClosePlaySlots()
+        {
+            if (_levelSheet != null) Destroy(_levelSheet.gameObject);
+            _levelSheet = null;
+        }
+
+        private void OpenPlaySlots()
+        {
+            if (!_session.CanChooseSlot || _levelSheet != null) return;
+            var id = _session.ChartId;
+            _sheetChart = id;
+            var sheet = Rect("My difficulty", _room, 0, 0, 680, 552);
+            _levelSheet = sheet;
+            sheet.gameObject.AddComponent<Image>().color = new Color32(247, 251, 254, 255);
+            Label(sheet, T("我的难度 · 仅本局选曲", "My difficulty · this song"), 26, -16, 495, 46, 24);
+            ButtonAt(sheet, T("关闭", "Close"), 528, -16, 124, 46, ClosePlaySlots);
+            var y = -77f;
+            for (int value = 1; value <= 7; value++)
+            {
+                var slot = value;
+                if (!_session.HasSlot(slot)) continue;
+                var key = slot.ToString(CultureInfo.InvariantCulture);
+                var label = GameRuntime.DifficultyName((ChartLevel)(slot - 1)) + "  ·  " +
+                    (string?)(_session.RoomSong?["options"] as JObject)?[key];
+                if (key == (string?)_session.RoomSong?["difficulty"]) label += T("   默认", "   Default");
+                if (key == _session.PlaySlot) label += T("   已选", "   Selected");
+                var option = ButtonAt(sheet, label, 26, y, 626, 55, () =>
+                {
+                    ClosePlaySlots();
+                    _session.ChooseSlot(id, slot);
+                });
+                TextOf(option).richText = false;
+                if (key == _session.PlaySlot) ((Image)option.targetGraphic).color = ReadyColor;
+                y -= 65f;
+            }
+        }
+
         /// <summary>Applies the current song text, cover, and the game's existing difficulty style.</summary>
         private void UpdateSongHeader()
         {
@@ -641,7 +682,17 @@ namespace MajdataPlay.Net.Lan
                     _song.text = T("随机选谱 · 全员提名或弃票", "Random · nominate a chart or pass");
                 }
             }
-            var slot = (string?)song?["difficulty"] ?? string.Empty;
+            var slot = archive == null ? _session.PlaySlot : ((string?)song?["difficulty"] ?? string.Empty);
+            if (!_gameplay)
+            {
+                var show = archive == null && !_session.RandomRoom && _session.Phase == "lobby" &&
+                    song?["options"] is JObject options && options.Count > 1;
+                _myLevel.gameObject.SetActive(show);
+                _myLevel.interactable = _session.CanChooseSlot;
+                TextOf(_myLevel).text = _session.Ready ? T("取消准备后可切换", "Unready to change") : T("我的难度 · 切换", "My difficulty");
+                if (_levelSheet != null && (!show || !_session.CanChooseSlot || _sheetChart != _session.ChartId))
+                    ClosePlaySlots();
+            }
             var colors = GameRuntime.Instance.DifficultyColors;
             var validDifficulty = int.TryParse(slot, NumberStyles.None, CultureInfo.InvariantCulture, out var number) &&
                 number > 0 && number <= colors.Length;

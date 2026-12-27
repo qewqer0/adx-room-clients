@@ -8,6 +8,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.ViewConfiguration;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -134,7 +136,18 @@ public final class PatchActivity extends UnityPlayerActivity {
         roomOverlay.setOrientation(LinearLayout.VERTICAL);
         roomOverlay.setGravity(Gravity.END);
         roomOverlay.setElevation(dp(4));
-        roomOverlay.addView(entry, new LinearLayout.LayoutParams(dp(64), dp(44)));
+        // The scoreboard stays anchored even when the entry moves.
+        FrameLayout layer = new FrameLayout(this);
+        layer.addView(entry, new FrameLayout.LayoutParams(dp(64), dp(44), Gravity.TOP | Gravity.LEFT));
+        addContentView(layer, new FrameLayout.LayoutParams(-1, -1));
+        EntryDrag drag = new EntryDrag(layer);
+        entry.setOnTouchListener(drag);
+        layer.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> drag.place());
+        layer.setOnApplyWindowInsetsListener((v, insets) -> {
+            drag.updateBounds(insets);
+            return insets;
+        });
+        layer.requestApplyInsets();
         FrameLayout.LayoutParams placement = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.END);
@@ -229,7 +242,7 @@ public final class PatchActivity extends UnityPlayerActivity {
         LinearLayout.LayoutParams placement = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         placement.gravity = Gravity.END;
-        placement.topMargin = dp(8);
+        placement.topMargin = dp(52);
         roomOverlay.addView(view, placement);
     }
 
@@ -311,6 +324,84 @@ public final class PatchActivity extends UnityPlayerActivity {
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private final class EntryDrag implements View.OnTouchListener {
+        private final FrameLayout layer;
+        private final int slop = ViewConfiguration.get(PatchActivity.this).getScaledTouchSlop();
+        private final android.content.SharedPreferences prefs = getSharedPreferences("room.entry", MODE_PRIVATE);
+        private float x = prefs.getFloat("x", 1f);
+        private float y = prefs.getFloat("y", 0f);
+        private int left, top, right, bottom;
+        private float startX, startY, downX, downY;
+        private boolean dragging;
+
+        EntryDrag(FrameLayout layer) {
+            this.layer = layer;
+            left = top = right = bottom = dp(10);
+        }
+
+        void updateBounds(WindowInsets insets) {
+            left = insets.getSystemWindowInsetLeft();
+            top = insets.getSystemWindowInsetTop();
+            right = insets.getSystemWindowInsetRight();
+            bottom = insets.getSystemWindowInsetBottom();
+            if (android.os.Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+                left = Math.max(left, insets.getDisplayCutout().getSafeInsetLeft());
+                top = Math.max(top, insets.getDisplayCutout().getSafeInsetTop());
+                right = Math.max(right, insets.getDisplayCutout().getSafeInsetRight());
+                bottom = Math.max(bottom, insets.getDisplayCutout().getSafeInsetBottom());
+            }
+            left += dp(10);
+            top += dp(10);
+            right += dp(10);
+            bottom += dp(10);
+            place();
+        }
+
+        private int rangeX() { return Math.max(0, layer.getWidth() - left - right - roomEntry.getWidth()); }
+        private int rangeY() { return Math.max(0, layer.getHeight() - top - bottom - roomEntry.getHeight()); }
+
+        void place() {
+            roomEntry.setX(left + x * rangeX());
+            roomEntry.setY(top + y * rangeY());
+        }
+
+        @Override public boolean onTouch(View view, MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    dragging = false;
+                    downX = event.getRawX();
+                    downY = event.getRawY();
+                    startX = view.getX();
+                    startY = view.getY();
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    float dx = event.getRawX() - downX;
+                    float dy = event.getRawY() - downY;
+                    if (!dragging) {
+                        if (dx * dx + dy * dy <= slop * slop) return false;
+                        dragging = true;
+                        MotionEvent cancel = MotionEvent.obtain(event);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        view.onTouchEvent(cancel);
+                        cancel.recycle();
+                    }
+                    if (rangeX() > 0) x = Math.max(0f, Math.min(1f, (startX + dx - left) / rangeX()));
+                    if (rangeY() > 0) y = Math.max(0f, Math.min(1f, (startY + dy - top) / rangeY()));
+                    place();
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (dragging) {
+                        dragging = false;
+                        prefs.edit().putFloat("x", x).putFloat("y", y).apply();
+                        return true;
+                    }
+                    break;
+            }
+            return dragging;
+        }
     }
 
     private void updatePlacement(View overlay, WindowInsets insets) {

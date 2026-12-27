@@ -144,6 +144,27 @@ namespace MajdataPlay.Net.Lan
         private SongDetail? _prepared;
         /// <summary>Chart and difficulty bound to the prepared chart.</summary>
         private string? _preparedId;
+        private string? _personalSlot;
+
+        /// <summary>Only local preparation uses the override. The protocol always uses the room ChartId.</summary>
+        internal string PlaySlot => _personalSlot ?? (string?)RoomSong?["difficulty"] ?? string.Empty;
+        internal bool CanChooseSlot => !RandomRoom && Phase == "lobby" && !Busy && !IsPublishing &&
+            ChartId.Length > 0 && (bool?)Player?["ready"] == false;
+
+        internal bool HasSlot(int slot) => slot >= 1 && slot <= 7 &&
+            (RoomSong?["options"] as JObject)?[slot.ToString(CultureInfo.InvariantCulture)]?.Type == JTokenType.String;
+
+        internal void ChooseSlot(string chart, int slot)
+        {
+            if (chart != ChartId || !CanChooseSlot || !HasSlot(slot)) return;
+            var next = slot.ToString(CultureInfo.InvariantCulture);
+            if (next == PlaySlot) return;
+            _personalSlot = next;
+            _preparedId = null;
+            _autoPrepareId = chart;
+            Revision++;
+            Run(token => PrepareChartAsync(false, token));
+        }
         /// <summary>Validated difficulty to use when entering the game.</summary>
         private ChartLevel _level;
         /// <summary>Prevents redundant work when the same cover is requested.</summary>
@@ -456,9 +477,11 @@ namespace MajdataPlay.Net.Lan
                 return;
             }
             var hash = PackageId;
-            var slot = (string?)RoomSong?["difficulty"];
+            var slot = PlaySlot;
+            var roomSlot = (string?)RoomSong?["difficulty"];
             if (!int.TryParse(slot, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ||
-                !Enum.IsDefined(typeof(ChartLevel), number - 1) || id != hash + ":" + slot)
+                !Enum.IsDefined(typeof(ChartLevel), number - 1) || id != hash + ":" + roomSlot ||
+                (_personalSlot != null && !HasSlot(number)))
             {
                 throw new ArgumentException("This room has no supported chart difficulty.");
             }
@@ -506,7 +529,7 @@ namespace MajdataPlay.Net.Lan
                 cached.Dispose();
                 throw;
             }
-            if (ChartId != id)
+            if (ChartId != id || slot != PlaySlot)
             {
                 cached.Dispose();
                 throw new InvalidOperationException("The selected chart changed while preparing.");
@@ -1011,9 +1034,12 @@ namespace MajdataPlay.Net.Lan
             var oldPhase = Phase;
             var oldRound = Round;
             var oldHash = PackageId;
+            var previousChart = ChartId;
             Room = room;
-            if (oldHash != PackageId)
+            if (previousChart != ChartId)
             {
+                _personalSlot = null;
+                _preparedId = null;
                 _autoPrepareId = null;
             }
             if (Phase == "lobby" && oldPhase != Phase)
@@ -1079,6 +1105,7 @@ namespace MajdataPlay.Net.Lan
             _scoreDirty = false;
             _prepared?.Dispose();
             _prepared = null;
+            _personalSlot = null;
             _preparedId = null;
             _attemptedRound = 0;
             _playing = null;

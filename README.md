@@ -2,17 +2,21 @@
 
 ## MajdataPlay 联机修改版源码下载
 
-**[下载 MajdataPlay 完整对应源码 ZIP](https://github.com/qewqer0/adx-room-clients/releases/download/maj-2.1.3-r36/MajdataPlay-Online-2.1.3-r36-source.zip)** · [版本与校验值](MAJ-SOURCE.md) · [发布页](https://github.com/qewqer0/adx-room-clients/releases/tag/maj-2.1.3-r36) · [Maj 的 GPL-3.0 许可](skills/build-adx-room/assets/maj/LICENSE.txt)
+**[下载 MajdataPlay 完整对应源码 ZIP](https://github.com/qewqer0/adx-room-clients/releases/download/maj-2.1.3-r37/MajdataPlay-Online-2.1.3-r37-source.zip)** · [版本与校验值](MAJ-SOURCE.md) · [发布页](https://github.com/qewqer0/adx-room-clients/releases/tag/maj-2.1.3-r37) · [Maj 的 GPL-3.0 许可](skills/build-adx-room/assets/maj/LICENSE.txt)
 
-2026-12-20 更新。qewqer0 基于 TeamMajdata 的 MajdataPlay 制作了非官方安卓联机修改版。**r36** 的 Unity 工程可直接查看，源码包还可以还原 **r35、r34、r31、lan.30、lan.29**。按手机应用信息中的版本选择，早期同名 APK 可按 SHA-256 对照。解压后先看 `README.txt`。
+2026-12-27 更新。qewqer0 基于 TeamMajdata 的 MajdataPlay 制作了非官方安卓联机修改版。**r37** 的 Unity 工程可直接查看，源码包还可以还原 **r36、r35、r34、r31、lan.30、lan.29**。按手机应用信息中的版本选择，早期同名 APK 可按 SHA-256 对照。解压后先看 `README.txt`。
 
-GitHub 自动生成的 “Source code (zip)” 只含仓库文件。需要完整 Unity 工程，请选上面的 **MajdataPlay-Online-2.1.3-r36-source.zip** 附件。它包含上游工程文件、固定子模块、联机改动、构建脚本和许可。无需账号或群验证即可获取。
+GitHub 自动生成的 “Source code (zip)” 只含仓库文件。需要完整 Unity 工程，请选上面的 **MajdataPlay-Online-2.1.3-r37-source.zip** 附件。它包含上游工程文件、固定子模块、联机改动、构建脚本和许可。无需账号或群验证即可获取。
+
+## 同一首歌，分别选难度
+
+普通房间选好歌后，等谱面同步完成，再在房间里点「我的难度」。房主和每名玩家都能独立选择这份谱包中的可用难度，不需要重新传谱。准备后要先取消准备才能改。房间换歌后默认跟随新选曲。随机房仍按抽中档位开局，旧版玩家继续使用房间默认难度。联机排名和房主规则不变，跨难度成绩仅供娱乐。
 
 ## 已有群文件开局包
 
-**ADX 2.2.0.0023-r30 · MajdataPlay 2.1.3-r36**。使用带「GitHub 已同步」标识的新版启动器，保留原文件夹，每次双击同一个 `START.cmd`。它会拉取本仓库的完整提交，选用匹配的服务端快照，生成按版本区分的 APK 和构建记录。遇到离线提示先核对提交号。
+**ADX 2.2.0.0023-r32 · MajdataPlay 2.1.3-r37**。使用带「GitHub 已同步」标识的新版启动器，保留原文件夹，每次双击同一个 `START.cmd`。它会拉取本仓库的完整提交，选用匹配的服务端快照，生成按版本区分的 APK 和构建记录。遇到离线提示先核对提交号。
 
-ADX r30 与 Maj r36 支持谱库后台调整四条下载线路。支持新协议的服务会返回有序的下载计划，验证失败时继续尝试下一条。旧版服务仍可使用。房间收谱和玩家上传权限维持原有规则。
+ADX r32 与 Maj r37 支持谱库后台调整四条下载线路。支持新协议的服务会返回有序的下载计划，验证失败时继续尝试下一条。旧版服务仍可使用。房间收谱和玩家上传权限维持原有规则。
 
 ADX r29 修复了导入官方版谱面时被成绩缓存格式拦住的问题。覆盖更新后，从「联机 → 设置 → 导入官方谱面」重新选择要导入的歌。看到「已跳过成绩同步」时，按提示中的处理数量检查曲库即可，无需删除缓存。只有格式兼容且能匹配的成绩会在重启后合并。
 
@@ -57,7 +61,7 @@ Codex 可直接把整个 [build-adx-room](skills/build-adx-room) 目录复制到
 | 局内排名与结算 | [RoomLiveRankings.java](skills/build-adx-room/assets/adx/src/io/chartroom/adxpatch/RoomLiveRankings.java) | [LanRoomPanel.cs](skills/build-adx-room/assets/maj/overlay/Assets/Scripts/Misc/Net/Lan/LanRoomPanel.cs) |
 | 游戏接入 | [Android 活动和原生桥接](skills/build-adx-room/assets/adx) | [场景、布局、音频及移动端适配补丁](skills/build-adx-room/assets/maj/integration.patch) |
 
-Maj r36 包括服务器预设、注册登录和改密、在线谱库、下载查重、多线路校验、联机增量计分及阶段心跳。可查看 [谱库客户端](skills/build-adx-room/assets/maj/overlay/Assets/Scripts/Misc/Net/Lan/LanLibraryClient.cs)、[谱库面板](skills/build-adx-room/assets/maj/overlay/Assets/Scripts/Misc/Net/Lan/LanRoomPanel.Library.cs) 和 [修改及来源说明](MAJ-SOURCE.md)。
+Maj r37 包括服务器预设、注册登录和改密、在线谱库、下载查重、多线路校验、联机增量计分及阶段心跳。可查看 [谱库客户端](skills/build-adx-room/assets/maj/overlay/Assets/Scripts/Misc/Net/Lan/LanLibraryClient.cs)、[谱库面板](skills/build-adx-room/assets/maj/overlay/Assets/Scripts/Misc/Net/Lan/LanRoomPanel.Library.cs) 和 [修改及来源说明](MAJ-SOURCE.md)。
 
 随机房提名时发送缩略图和谱面标识，中签后才按需上传完整谱包。首次测试可让双方各提名一首不同的曲子，检查封面、下载进度和准备状态，再核对开局、成绩换位、结算和各自返回房间。
 
