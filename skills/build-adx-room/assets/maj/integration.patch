@@ -3266,7 +3266,7 @@ index 8d8fd35..cd7a6c2 100644
          {
              var modsetting = MajInstances.GameManager.SystemSettings.Mod;
 -            ModInfo = new GameModInfo(modsetting, _userSettings.Game);
-+            ModInfo = new GameModInfo(IsLanRound ? new ModOptions { NoteMask = modsetting.NoteMask } : modsetting, _userSettings.Game);
++            ModInfo = new GameModInfo(IsLanRound ? new ModOptions() : modsetting, _userSettings.Game);
              //AutoplayParam = mod5.Value ?? 7;
          }
          /// <summary>
@@ -8776,3 +8776,17 @@ diff --git a/Assets/Tests/PlayMode/Game/Scenes/ListScene/ListManagerTests.cs b/A
          /// <summary>Checks that B2 arms the favorite toggle while touched.</summary>
          /// <returns>The test coroutine.</returns>
          [UnityTest]
+
+diff --git a/Assets/Scripts/Scenes/Game/NoteControllers/NoteManager.cs b/Assets/Scripts/Scenes/Game/NoteControllers/NoteManager.cs
+--- a/Assets/Scripts/Scenes/Game/NoteControllers/NoteManager.cs
++++ b/Assets/Scripts/Scenes/Game/NoteControllers/NoteManager.cs
+@@ -85,7 +85,8 @@
+         const string SENSOR_OUT_OF_RANGE = "Sensor index requested by Note is out of range";
+         const string BUTTON_IS_NULL = "Button index requested by Note is null";
+         const string BUTTON_OUT_OF_RANGE = "Button index requested by Note is out of range";
+-        readonly bool USERSETTING_IS_AUTOPLAY = (MajEnv.SystemSettings?.Mod.AutoPlay ?? AutoplayModeOption.Disable) != AutoplayModeOption.Disable;
++        bool USERSETTING_IS_AUTOPLAY => Majdata<INoteController>.Instance is not GamePlayManager { IsLanRound: true } && _userAutoplay;
++        readonly bool _userAutoplay = (MajEnv.SystemSettings?.Mod.AutoPlay ?? AutoplayModeOption.Disable) != AutoplayModeOption.Disable;
+ 
+         void Awake()
+         {

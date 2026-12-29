@@ -18,7 +18,7 @@ namespace MajdataPlay.Net.Lan
     /// <summary>Online catalog reached from song selection without requiring a room identity.</summary>
     internal sealed partial class LanRoomPanel
     {
-        private enum AccountPage { Login, Register, Change }
+        private enum AccountPage { Login, Register, Change, Rename }
         private static readonly Dictionary<string, LanLibraryClient> Libraries = new(StringComparer.OrdinalIgnoreCase);
         private readonly Color _catalogAccent = new Color32(25, 102, 143, 255);
         private LanLibraryClient _library = null!;
@@ -88,7 +88,7 @@ namespace MajdataPlay.Net.Lan
             Accent(_submit);
             _alternate = ButtonAt(_authPane, "", 392, -346, 222, 52, () =>
             {
-                if (_accountPage == AccountPage.Change)
+                if (_accountPage == AccountPage.Change || _accountPage == AccountPage.Rename)
                 {
                     ErasePasswords();
                     ShowCatalog();
@@ -101,7 +101,8 @@ namespace MajdataPlay.Net.Lan
             _authHint = Label(_authPane, "", 66, -419, 548, 110, 19);
             _authHint.color = new Color32(73, 99, 124, 255);
             _songsPane = Rect("Catalog and permissions", block, 0, 0, 680, 530);
-            _userLabel = LineLabel(_songsPane, 24, -64, 264, 41, 20);
+            _userLabel = LineLabel(_songsPane, 24, -64, 162, 41, 20);
+            ButtonAt(_songsPane, T("改名", "Name"), 190, -66, 95, 38, () => ShowAccountPage(AccountPage.Rename));
             _userLabel.overflowMode = TextOverflowModes.Ellipsis;
             ButtonAt(_songsPane, T("刷新", "Refresh"), 295, -66, 103, 38, () => RunLibrary("refresh", RefreshLibraryAsync));
             ButtonAt(_songsPane, T("修改密码", "Password"), 408, -66, 136, 38, () => ShowAccountPage(AccountPage.Change));
@@ -165,8 +166,13 @@ namespace MajdataPlay.Net.Lan
             ClearCovers();
             ErasePasswords();
             _notice.text = "";
+            if (_accountPage == AccountPage.Rename) _userBox.text = "";
             _accountPage = page;
-            if (page != AccountPage.Change)
+            bool rename = page == AccountPage.Rename;
+            _userBox.characterLimit = rename ? 18 : 64;
+            ((TMP_Text)_userBox.placeholder).text = rename ? T("联机名称", "Display name") : T("账号名", "Username");
+            if (rename) _userBox.text = _library.PlayerName;
+            if (page != AccountPage.Change && !rename)
             {
                 _currentCatalog = null;
                 _libraryPage = 0;
@@ -182,19 +188,19 @@ namespace MajdataPlay.Net.Lan
             var change = page == AccountPage.Change;
             var register = page == AccountPage.Register;
             _userBox.gameObject.SetActive(!change);
-            _currentBox.gameObject.SetActive(!register);
+            _currentBox.gameObject.SetActive(!register && !rename);
             _currentBox.GetComponent<RectTransform>().anchoredPosition = new Vector2(66, change ? -149 : -211);
             ((TMP_Text)_currentBox.placeholder).text = change ? T("当前或临时密码", "Current or temporary password") : T("密码", "Password");
             _newBox.gameObject.SetActive(change || register);
             _repeatBox.gameObject.SetActive(change || register);
-            _authTitle.text = change ? T("修改密码  ", "Change password  ") + (string?)_library.Account?["username"] :
+            _authTitle.text = rename ? T("修改名称  ·  账号 ", "Name  ·  Login ") + (string?)_library.Account?["username"] : change ? T("修改密码  ", "Change password  ") + (string?)_library.Account?["username"] :
                 register ? T("注册谱库账号", "Register") : T("登录谱库账号", "Sign in");
             _authTitle.overflowMode = TextOverflowModes.Ellipsis;
-            TextOf(_submit).text = change ? T("修改并退出所有设备", "Change and sign out") :
+            TextOf(_submit).text = rename ? T("保存名称", "Save name") : change ? T("修改并退出所有设备", "Change and sign out") :
                 register ? T("提交注册", "Register") : T("登录", "Sign in");
-            TextOf(_alternate).text = change ? T("取消", "Cancel") :
+            TextOf(_alternate).text = change || rename ? T("取消", "Cancel") :
                 register ? T("已有账号，登录", "Back to sign in") : T("注册账号", "Register");
-            _authHint.text = change
+            _authHint.text = rename ? T("名称 1 至 18 个字符，下次进房生效。登录仍用原用户名。", "1–18 characters. Takes effect on next join. Your login stays the same.") : change
                 ? T("密码修改后，ADX、Maj 和网页都需要重新登录。", "Sign in again on ADX, Maj and the website after changing your password.")
                 : register ? T("账号名 2 至 32 个字符。新账号需管理员审批后才能下载。", "Use 2–32 characters. Downloads require administrator approval.")
                 : T("忘记密码？请联系管理员核实身份。用临时密码登录后，点“修改密码”。\n游客可以直接返回联机页面进房。", "Forgot your password? Ask the administrator for a temporary password. Sign in, then choose Password. Rooms also accept guests.");
@@ -266,6 +272,7 @@ namespace MajdataPlay.Net.Lan
             ErasePasswords();
             _userBox.text = "";
             _catalog.gameObject.SetActive(false);
+            SyncNickname();
             if (_fromList || _refreshSongs)
             {
                 _modal.gameObject.SetActive(false);
@@ -377,6 +384,22 @@ namespace MajdataPlay.Net.Lan
         private void SubmitLibraryAccount()
         {
             var user = _userBox.text.Trim();
+            if (_accountPage == AccountPage.Rename)
+            {
+                if (user.Length is 0 or > 18)
+                {
+                    LibraryNotice(T("请输入 1 至 18 个字符。", "Enter 1–18 characters."), true);
+                    return;
+                }
+                RunLibrary("rename", async ct =>
+                {
+                    await _library.RenameAsync(user, ct);
+                    _userBox.text = "";
+                    ShowCatalog();
+                    LibraryNotice(T("名称已更新，下次进房生效。", "Saved for your next room."));
+                });
+                return;
+            }
             var current = _currentBox.text;
             var password = _newBox.text;
             var change = _accountPage == AccountPage.Change;
@@ -446,7 +469,7 @@ namespace MajdataPlay.Net.Lan
             _authPane.gameObject.SetActive(false);
             _songsPane.gameObject.SetActive(true);
             _browsePane.gameObject.SetActive(_library.CanBrowse);
-            _userLabel.text = (string?)_library.Account?["username"] ?? "";
+            _userLabel.text = _library.PlayerName;
             if (!_library.CanBrowse)
             {
                 ClearCovers();
@@ -469,7 +492,7 @@ namespace MajdataPlay.Net.Lan
             {
                 await FetchLibraryAsync(0, ct);
                 _browsePane.gameObject.SetActive(true);
-                _userLabel.text = (string?)_library.Account?["username"] ?? "";
+                _userLabel.text = _library.PlayerName;
             }
             else
             {

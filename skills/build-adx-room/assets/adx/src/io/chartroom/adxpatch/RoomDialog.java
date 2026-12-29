@@ -214,8 +214,9 @@ final class RoomDialog {
     private String lastScore;
     private boolean preparing;
     private boolean readyAfterPrepare;
-    private boolean needsRefresh;
-    private boolean refreshPending;
+    private boolean selectionPending;
+    private int selectionAttempts;
+    private int selectionGeneration;
     private boolean reopenAfterPrepare;
     private long prepareUntil;
     private String preparingChart;
@@ -417,7 +418,7 @@ final class RoomDialog {
 
     private void renderEntrance() {
         RoomLibrary.Session existing = library.session(server.address, server.pin);
-        header(existing == null ? "联机登录" : existing.username(), existing != null);
+        header(existing == null ? "联机登录" : existing.displayName(), existing != null);
         boolean first = profiles.visible(RoomServerProfiles.SELF_HOST);
         boolean second = profiles.visible(RoomServerProfiles.MAJDATA);
         if (first && second) {
@@ -440,7 +441,7 @@ final class RoomDialog {
             RoomServerProfiles.Profile selected = server;
             Button login = library.accountButton(server.address, server.pin, false, () -> {
                 RoomLibrary.Session session = library.session(selected.address, selected.pin);
-                if (server == selected && session != null) enterLobby(session.username(), true);
+                if (server == selected && session != null) enterLobby(session.displayName(), true);
             }, username, password, feedback, null);
             RoomStyle.button(login, true);
             RoomStyle.add(body, login, 6);
@@ -449,8 +450,19 @@ final class RoomDialog {
         }
         row(button("注册", () -> library.showAccount(server.address, server.pin, true, () -> {})),
                 button("游客进入", this::promptGuest));
-        RoomStyle.add(body, existing == null ? button("忘记密码", library::passwordHelp)
-                : button("修改密码", () -> library.changePassword(server.address, server.pin, this::backToEntrance)), 6);
+        if (existing == null) RoomStyle.add(body, button("忘记密码", library::passwordHelp), 6);
+        else row(button("编辑名称", this::editName),
+                button("修改密码", () -> library.changePassword(server.address, server.pin, this::backToEntrance)));
+    }
+
+    private void editName() {
+        RoomServerProfiles.Profile selected = server;
+        library.editName(selected.address, selected.pin, () -> {
+            if (server != selected) return;
+            RoomLibrary.Session user = library.session(selected.address, selected.pin);
+            if (user != null && identity != null && identity.account) identity = new LobbyIdentity(user.displayName(), true);
+            render();
+        });
     }
 
     private void header(String name, boolean switching) {
@@ -479,7 +491,7 @@ final class RoomDialog {
     }
 
     private void settings() {
-        String[] labels = {"服务器配置", "沿用官方版数据", "导入官方谱面", "扫描导入目录并刷新", "查看曲库", "修改密码"};
+        String[] labels = {"服务器配置", "沿用官方版数据", "导入官方谱面", "扫描导入目录", "查看曲库", "修改密码", "编辑名称"};
         new AlertDialog.Builder(activity, THEME).setTitle(server.name)
                 .setItems(labels, (dialog, which) -> {
                     switch (which) {
@@ -494,6 +506,7 @@ final class RoomDialog {
                         case 1: activity.showOfficialData(); break;
                         case 2: activity.importOfficialCharts(); break;
                         case 3: activity.scanImportedCharts(true); break;
+                        case 6: editName(); break;
                         case 5:
                             library.changePassword(server.address, server.pin, this::backToEntrance);
                             break;
@@ -522,7 +535,7 @@ final class RoomDialog {
         RoomServerProfiles.Profile selected = server;
         library.showAccount(selected.address, selected.pin, false, () -> {
             RoomLibrary.Session account = library.session(selected.address, selected.pin);
-            if (server == selected && account != null) enterLobby(account.username(), true);
+            if (server == selected && account != null) enterLobby(account.displayName(), true);
         });
     }
 
@@ -748,7 +761,6 @@ final class RoomDialog {
             token = connection.token;
             downloadedHash = preferences.getString("received", "");
             downloadedDirectory = preferences.getString("receivedDirectory", "");
-            needsRefresh = preferences.getBoolean("receivedRefreshPending", false);
             useServer(profiles.fromAddress(origin, pin));
             String playerName = "游客-" + preferences.getString("name", "玩家");
             JSONArray members = connection.room.optJSONArray("players");
@@ -761,7 +773,7 @@ final class RoomDialog {
             }
             RoomLibrary.Session session = library.session(origin, pin);
             identity = new LobbyIdentity(playerName, preferences.getBoolean("roomAccount",
-                    session != null && playerName.equals(session.username())));
+                    session != null && playerName.equals(session.displayName())));
             setStatus("");
             update(connection.room);
         });
@@ -817,7 +829,7 @@ final class RoomDialog {
             boolean passed = mine != null && mine.optBoolean("abstained");
             roomRow(trackPanel, button("从在线谱库提名", this::pickLibraryChart),
                     button(passed ? "撤销弃票" : "放弃投票", () -> {
-                        if (randomRoom() && lobby() && !busy) roomAction("nominate", "vote", passed ? "undo" : "pass");
+                        if (randomRoom() && lobby() && !busy && (passed || checkMods())) roomAction("nominate", "vote", passed ? "undo" : "pass");
                     }));
         }
         if (host() && lobby() && !randomRoom()) {
@@ -1179,6 +1191,7 @@ final class RoomDialog {
     }
 
     private void nominateSelection() {
+        if (!checkMods()) return;
         if (!randomRoom() || !lobby() || busy) return;
         OriginalSelection selection = OriginalSelection.read();
         if (selection == null) {
@@ -1214,6 +1227,7 @@ final class RoomDialog {
     }
 
     private void nominateOnline(RoomLibrary.Pick pick) {
+        if (!checkMods()) return;
         if (busy || !lobby() || !randomRoom()) return;
         if (pick.difficulty > 7 && client.isCloud()) { setStatus("云房支持 1 至 7 号难度"); return; }
         RoomClient target = client;
@@ -1245,6 +1259,7 @@ final class RoomDialog {
     }
 
     private void requestDraw() {
+        if (!checkMods()) return;
         if (!randomRoom() || !lobby() || !host() || !onlineNominations()) return;
         RoomClient target = client;
         String route = path("draw");
@@ -1306,10 +1321,9 @@ final class RoomDialog {
                 if (song != null) {
                     downloadedDirectory = result.folder;
                     downloadedHash = song.optString("id");
-                    needsRefresh = false;
                     preferences.edit().putString("received", downloadedHash)
                             .putString("receivedDirectory", downloadedDirectory)
-                            .putBoolean("receivedRefreshPending", false).apply();
+                            .remove("receivedRefreshPending").apply();
                 }
             }
             applyMutation(result.room);
@@ -1374,10 +1388,9 @@ final class RoomDialog {
                 downloadedDirectory = OriginalChartPackage.selectedFolder(activity.getExternalFilesDir(null),
                         selected).getPath();
                 downloadedHash = publishedHash;
-                needsRefresh = false;
                 preferences.edit().putString("received", downloadedHash)
                         .putString("receivedDirectory", downloadedDirectory)
-                        .putBoolean("receivedRefreshPending", false).apply();
+                        .remove("receivedRefreshPending").apply();
             } catch (java.io.IOException ignored) { }
             publishing = false;
             publication = null;
@@ -1566,7 +1579,8 @@ final class RoomDialog {
             return;
         }
         boolean next = !ready();
-        if (next && (needsRefresh || readySelection() == null)) {
+        if (next && !checkMods()) return;
+        if (next && readySelection() == null) {
             readyAfterPrepare = true;
             if (downloadedHash != null && downloadedHash.equals(room.optJSONObject("song").optString("id"))) {
                 prepareDownloadedSelection();
@@ -1578,7 +1592,16 @@ final class RoomDialog {
         sendReady(next);
     }
 
+    private static final String MOD_HELP = "联机禁用 MOD。请在原版选曲页关闭全部 MOD（含自动游玩），再回房间准备。";
+
+    private boolean checkMods() {
+        if (OriginalSelection.modsOff()) return true;
+        setStatus(MOD_HELP);
+        return false;
+    }
+
     private void sendReady(boolean next) {
+        if (next && !checkMods()) return;
         RoomClient target = client;
         String route = path("ready");
         String chart = room.optString("chartId");
@@ -1606,6 +1629,7 @@ final class RoomDialog {
     }
 
     private void startRound() {
+        if (!checkMods()) return;
         if (client == null || !lobby() || !host() || !everyoneCanStart()) return;
         RoomClient target = client;
         String route = path("start");
@@ -1779,7 +1803,7 @@ final class RoomDialog {
             setStatus("已调用原版开始");
             return;
         }
-        String failure = inForeground ? "未能开局，请确认原版停在房间曲目的选曲页。"
+        String failure = inForeground && !OriginalSelection.modsOff() ? MOD_HELP : inForeground ? "未能开局，请确认原版停在房间曲目的选曲页。"
                 : resumed ? "同步信号到达过晚，已错过开局。建议检查网络，回房重试。"
                 : "游戏不在前台，已错过本轮开局。";
         setStatus(failure);
@@ -1830,25 +1854,28 @@ final class RoomDialog {
         String contentHash = song.optString("chartHash");
         boolean verifyContents = target.isCloud() || drawLoading;
         DownloadProgress progress = new DownloadProgress();
-        progress.begin(song.optString("title"), "正在检查本地谱包");
+        progress.begin(song.optString("title"), "正在核对本地谱面和音乐，尚未下载");
+        java.util.concurrent.atomic.AtomicBoolean reused = new java.util.concurrent.atomic.AtomicBoolean();
         receiving = progress;
         submitTransfer("", () -> {
             File root = activity.getExternalFilesDir(null);
             File cache = activity.getCacheDir();
-            if (verifyContents) {
-                File cached = OriginalChartPackage.cachedCloud(root, cache, contentHash);
-                if (cached != null) return cached.getPath();
-            }
-            String core = song.optString("identity");
-            File local = LocalChartIndex.findIdentity(new File(root, "levels"), core);
+            if (root == null) throw new java.io.IOException("无法访问本地谱库");
+            String core = song.optString("identity", "").toLowerCase(java.util.Locale.ROOT);
+            if (!core.matches("[a-f0-9]{64}:[a-f0-9]{64}")) core = "";
+            File local = OriginalChartPackage.roomCopy(root, cache, verifyContents ? contentHash : "", core);
             if (local != null) {
-                if (verifyContents) OriginalChartPackage.rememberCloud(root, cache, contentHash, core, local);
+                reused.set(true);
+                Log.d("AdxSelection", "Local chart verified; skip package request");
                 return local.getPath();
             }
-            progress.status("正在连接房间谱包服务");
+            RoomClient.checkCancelled();
+            progress.status("本地未找到匹配，正在下载谱包");
             File downloaded = target.download(route, auth, expected, cache, progress);
             try {
                 String identity = verifyContents ? CloudChartPackage.verify(downloaded, contentHash) : "";
+                if (verifyContents && !core.isEmpty() && !identity.equals(core))
+                    throw new java.io.IOException("房间谱面或音频指纹不符，请重新选曲");
                 progress.status("正在导入谱面");
                 File installed = OriginalChartPackage.install(root, downloaded,
                         expected, verifyContents ? contentHash : "").getCanonicalFile();
@@ -1857,10 +1884,10 @@ final class RoomDialog {
             } finally {
                 downloaded.delete();
             }
-        }, directory -> finishDownload(expected, directory, selectAfterTransfer));
+        }, directory -> finishDownload(expected, directory, selectAfterTransfer, reused.get()));
     }
 
-    private void finishDownload(String hash, String directory, boolean selectAfterTransfer) {
+    private void finishDownload(String hash, String directory, boolean selectAfterTransfer, boolean reused) {
         if (room == null || !hash.equals(room.optJSONObject("song").optString("id"))) {
             readyAfterPrepare = false;
             setStatus("谱包已保存，房主已切换谱面。");
@@ -1868,11 +1895,10 @@ final class RoomDialog {
         }
         downloadedHash = hash;
         downloadedDirectory = directory;
-        needsRefresh = true;
         preferences.edit().putString("received", hash).putString("receivedDirectory", directory)
-                .putBoolean("receivedRefreshPending", true).apply();
+                .remove("receivedRefreshPending").apply();
         if (selectAfterTransfer) prepareDownloadedSelection();
-        else setStatus("谱包已缓存，可以准备");
+        else setStatus(reused ? "已复用本地谱面，未下载谱包" : "已导入，可以准备");
     }
 
     private void prepareDownloadedSelection() {
@@ -1881,10 +1907,12 @@ final class RoomDialog {
         if (preparing && room.optString("chartId").equals(preparingChart)) return;
         preparing = true;
         preparingChart = room.optString("chartId");
+        selectionAttempts = 0;
+        selectionGeneration++;
         prepareUntil = SystemClock.elapsedRealtime() + 18000;
-        setStatus(needsRefresh ? "谱包已接收，正在刷新原版曲库…" : "正在选中房间谱面和难度…");
+        setStatus("正在加载本曲并选择难度…");
         if (dialog != null && dialog.isShowing()) {
-            // Stock chart refresh completes on Unity's player loop, which needs the game window focus.
+            // Allow the stock picker to process the single-chart selection.
             reopenAfterPrepare = true;
             dialog.dismiss();
             Toast.makeText(activity, message, Toast.LENGTH_SHORT).show();
@@ -1900,18 +1928,16 @@ final class RoomDialog {
             return;
         }
         if (readySelection() != null) {
-            needsRefresh = false;
-            preferences.edit().putBoolean("receivedRefreshPending", false).apply();
             boolean send = readyAfterPrepare && lobby();
             boolean reopen = reopenAfterPrepare && lobby();
             cancelPreparation();
-            setStatus("已刷新并选中房间谱面和难度");
+            setStatus("已选中房间谱面和难度");
             if (send) sendReady(true);
             if (reopen) show();
             if (randomRoom() || "loading".equals(room.optString("phase"))) schedulePoll(0);
             return;
         }
-        if (SystemClock.elapsedRealtime() >= prepareUntil) {
+        if (selectionAttempts >= 5 || SystemClock.elapsedRealtime() >= prepareUntil) {
             boolean reopen = reopenAfterPrepare && lobby();
             cancelPreparation();
             setStatus(randomRoom() ? "自动加载超时。请进入原版选曲页，再到房间点「重试加载」。"
@@ -1919,24 +1945,24 @@ final class RoomDialog {
             if (reopen) show();
             return;
         }
-        if (resumed && needsRefresh && !refreshPending) {
-            String pendingChart = preparingChart;
-            refreshPending = OriginalSelection.refreshLibrary(refreshed -> {
-                if (!pendingChart.equals(preparingChart)) return;
-                refreshPending = false;
-                if (refreshed) {
-                    needsRefresh = false;
-                    preferences.edit().putBoolean("receivedRefreshPending", false).apply();
-                }
-            });
-        } else if (resumed && !needsRefresh) {
+        if (resumed && !selectionPending && selectionAttempts < 5) {
             File root = activity.getExternalFilesDir(null);
             if (root != null) {
                 try {
                     String levels = new File(root, "levels").getCanonicalPath() + File.separator;
                     if (downloadedDirectory.startsWith(levels)) {
                         String relative = downloadedDirectory.substring(levels.length()).replace(File.separatorChar, '/');
-                        OriginalSelection.selectChart(relative, playSlot(room.optJSONObject("song")));
+                        int generation = selectionGeneration;
+                        int slot = playSlot(room.optJSONObject("song"));
+                        selectionPending = OriginalSelection.selectChart(relative, slot, ok -> {
+                            if (generation != selectionGeneration || !preparing) return;
+                            selectionPending = false;
+                            selectionAttempts++;
+                            if (ok) {
+                                main.removeCallbacks(preparePoll);
+                                main.post(preparePoll);
+                            }
+                        });
                     }
                 } catch (java.io.IOException inaccessible) {
                     Log.w("AdxSelection", "Unable to resolve the original level directory", inaccessible);
@@ -1948,7 +1974,8 @@ final class RoomDialog {
 
     private void cancelPreparation() {
         main.removeCallbacks(preparePoll);
-        preparing = readyAfterPrepare = refreshPending = reopenAfterPrepare = false;
+        selectionGeneration++;
+        preparing = readyAfterPrepare = selectionPending = reopenAfterPrepare = false;
         preparingChart = null;
         updateButtons();
     }
@@ -1988,7 +2015,6 @@ final class RoomDialog {
         updateChatNotice();
         OriginalSelection.blockRoundRestart(false);
         cancelPreparation();
-        needsRefresh = false;
         startedRound = loadedRound = awaitingResult = 0;
         shownDrawRound = drawDownloadAttempt = drawPrepareAttempt = drawUploadAttempt = shownDrawError = 0;
         preferences.edit().remove("room").remove("token").remove("roomAccount").remove("received").remove("receivedDirectory")
@@ -2071,6 +2097,7 @@ final class RoomDialog {
     private JSONObject loadingAcknowledgment() {
         if ((!client.isCloud() && !randomRoom()) || !resumed || !ready() || !inRound() || loadedRound == room.optInt("round")
                 || !"loading".equals(room.optString("phase"))) return null;
+        if (!checkMods()) return null;
         if (readySelection() == null) {
             if (!randomRoom()) prepareDownloadedSelection();
             return null;

@@ -439,10 +439,31 @@ static Object *matching_difficulty(struct Il2Cpp *api, struct StartApi *calls, s
     return NULL;
 }
 
+// Query live settings on every gate, including the last countdown callback.
+// Do not persist changes to single-player settings. Unknown state is not permission.
+static bool mods_off(struct Il2Cpp *api, struct StartApi *calls, struct LibraryApi *lib, const Image *game) {
+    Class *type = api->class_from_name(game, "AstroDX.GameSettings", "Settings");
+    if (!type) return false;
+    const Method *current = find_method(calls, lib, type, "get_Default", 0);
+    if (!current) return false;
+    Object *error = NULL;
+    Object *settings = calls->runtime_invoke(current, NULL, NULL, &error);
+    if (error || !settings) return false;
+    Object *mods = invoke_member(api, calls, lib, settings, "get_Mods", 0, NULL);
+    const char *names[] = {"get_Auto", "get_Speed", "get_Flashlight", "get_LifeDrain", "get_Mirror"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+        Object *mod = invoke_member(api, calls, lib, mods, names[i], 0, NULL);
+        Object *active = invoke_member(api, calls, lib, mod, "get_Enabled", 0, NULL);
+        if (!active || boxed_true(api, active)) return false;
+    }
+    return true;
+}
+
 static bool original_library_operation(JNIEnv *env, struct Il2Cpp *api, struct StartApi *calls,
                                        struct LibraryApi *lib, Domain *domain, jstring relative_path, jint id) {
     const Image *game = find_image(api, domain, "AstroDX.Runtime.dll");
     if (!game) return false;
+    if (!relative_path && id == -1) return mods_off(api, calls, lib, game);
     Class *screen = api->class_from_name(game, "AstroDX.Hub.LevelSelection", "LevelSelectionScreen");
     Object *view = read_object_field(api, NULL, screen, "<Instance>k__BackingField");
     if (!boxed_true(api, invoke_member(api, calls, lib, view, "get_isActiveAndEnabled", 0, NULL))) {
@@ -469,21 +490,58 @@ static bool original_library_operation(JNIEnv *env, struct Il2Cpp *api, struct S
     Class *difficulty_class = api->class_from_name(game, "AstroDX.Cache", "Difficulty");
     if (!library || !level_class || !difficulty_class) return false;
     Object *level = lookup_level(api, calls, lib, library, path, length);
-    if (!level || api->object_get_class(level) != level_class) {
-        __android_log_write(ANDROID_LOG_VERBOSE, "AdxSelection", "Downloaded chart not in original library yet");
-        return false;
+    bool cold = !level;
+    if (cold) {
+        // Mirror the per-folder loader. Never enumerate or reload playlists here.
+        const Method *create = find_indexer(api, calls, lib, level_class,
+                                            "FromRelativePath", "System.String", 1);
+        if (!create) return false;
+        String *key = lib->string_new_utf16(path, length);
+        if (!key) return false;
+        Object *exception = NULL;
+        void *args[] = {key};
+        level = calls->runtime_invoke(create, NULL, args, &exception);
+        if (exception || !level || api->object_get_class(level) != level_class
+                || !invoke_void(api, calls, lib, level, "Update", 0, NULL)) {
+            __android_log_write(ANDROID_LOG_WARN, "AdxSelection", "Single chart load failed");
+            return false;
+        }
+        __android_log_write(ANDROID_LOG_DEBUG, "AdxSelection", "Loaded single chart");
     }
+    if (api->object_get_class(level) != level_class) return false;
     Object *options = read_object_field(api, level, level_class, "<Difficulties>k__BackingField");
     Object *difficulty = matching_difficulty(api, calls, lib, difficulty_class, options, id);
     if (!difficulty) {
         __android_log_write(ANDROID_LOG_VERBOSE, "AdxSelection", "Requested difficulty unavailable in original library");
         return false;
     }
+    if (cold) {
+        // The picker resolves the selected difficulty through this index. Only
+        // register a fully parsed level after the requested difficulty is found.
+        Object *instance = read_object_field(api, NULL, library, "<Instance>k__BackingField");
+        Object *index = instance ? read_object_field(api, instance, library, "<LevelMetadata>k__BackingField") : NULL;
+        if (!index) return false;
+        Class *type = api->object_get_class(index);
+        const Method *add = find_indexer(api, calls, lib, type, "TryAdd", "System.String", 2);
+        if (!add) add = find_indexer(api, calls, lib, type, "Add", "System.String", 2);
+        if (!add) add = find_indexer(api, calls, lib, type, "set_Item", "System.String", 2);
+        if (!add || lookup_level(api, calls, lib, library, path, length)) return false;
+        String *key = lib->string_new_utf16(path, length);
+        if (!key) return false;
+        Object *error = NULL;
+        void *pair[] = {key, level};
+        calls->runtime_invoke(add, index, pair, &error);
+        if (error || lookup_level(api, calls, lib, library, path, length) != level) return false;
+    }
     Object *reactive = read_object_field(api, NULL, api->class_from_name(game, "AstroDX.Globals", "Persistent"),
                                          "_selectedDifficultyBacking");
     if (reactive && read_object_field(api, reactive, api->object_get_class(reactive), "_value") == difficulty) return true;
     void *args[] = {difficulty};
-    bool selected = invoke_void(api, calls, lib, view, "Select", 1, args);
+    const Method *select = find_indexer(api, calls, lib, screen, "Select", "AstroDX.Cache.Difficulty", 1);
+    if (!select) return false;
+    Object *error = NULL;
+    calls->runtime_invoke(select, NULL, args, &error);
+    bool selected = !error;
     if (selected) __android_log_print(ANDROID_LOG_DEBUG, "AdxSelection", "Selected original difficulty %d", id);
     return selected;
 }
@@ -517,6 +575,11 @@ static jboolean run_library_operation(JNIEnv *env, jstring relative_path, jint i
 JNIEXPORT jboolean JNICALL Java_io_chartroom_adxpatch_OriginalSelection_refreshNative(JNIEnv *env, jclass type) {
     (void)type;
     return run_library_operation(env, NULL, 0);
+}
+
+JNIEXPORT jboolean JNICALL Java_io_chartroom_adxpatch_OriginalSelection_modsOffNative(JNIEnv *env, jclass type) {
+    (void)type;
+    return run_library_operation(env, NULL, -1);
 }
 
 JNIEXPORT jboolean JNICALL Java_io_chartroom_adxpatch_OriginalSelection_selectNative(

@@ -45,14 +45,6 @@ public final class PatchActivity extends UnityPlayerActivity {
     private boolean scanning;
     private boolean reportScan;
     private boolean importResumed;
-    private boolean inboxChanged;
-    private final Runnable refreshInbox = () -> {
-        if (inboxChanged && importResumed && !scanning) {
-            inboxChanged = false;
-            refreshImportedCharts();
-        }
-    };
-
     private long firstFocusAt;
     private boolean hasGameFrame;
     private boolean checkingFrame;
@@ -173,10 +165,6 @@ public final class PatchActivity extends UnityPlayerActivity {
         }
     }
 
-    void refreshImportedCharts() {
-        if (officialData != null) officialData.refreshCharts();
-    }
-
     void scanImportedCharts(boolean report) {
         if (!importResumed || isDestroyed()) return;
         reportScan |= report;
@@ -198,13 +186,8 @@ public final class PatchActivity extends UnityPlayerActivity {
             runOnUiThread(() -> {
                 scanning = false;
                 if (isDestroyed()) return;
-                inboxChanged |= count > 0;
-                if (inboxChanged && importResumed) {
-                    importMain.removeCallbacks(refreshInbox);
-                    importMain.postDelayed(refreshInbox, reportScan ? 0 : 1200);
-                }
                 if (reportScan || count > 0 && importResumed) {
-                    String result = failure != null ? failure : count > 0 ? "已导入 " + count + " 首谱面"
+                    String result = failure != null ? failure : count > 0 ? "已导入 " + count + " 首谱面，联机可直接准备，单机请手动刷新"
                             : failedArchives > 0 ? "导入目录有 ZIP 谱包未能导入" : "导入目录没有新谱面";
                     if (failure == null && count > 0 && failedArchives > 0) {
                         result += "，" + failedArchives + " 个 ZIP 谱包未能导入";
@@ -257,7 +240,6 @@ public final class PatchActivity extends UnityPlayerActivity {
                 importMain.post(() -> {
                     if (!importResumed) return;
                     importMain.removeCallbacks(scanAgain);
-                    importMain.removeCallbacks(refreshInbox);
                     importMain.postDelayed(scanAgain, 650);
                 });
             }
@@ -270,7 +252,6 @@ public final class PatchActivity extends UnityPlayerActivity {
         super.onWindowFocusChanged(focused);
         if (focused && firstFocusAt == 0) firstFocusAt = android.os.SystemClock.uptimeMillis();
         if (focused && displayRate != null) displayRate.apply();
-        if (focused && officialData != null) officialData.onGameFocused();
     }
 
     @Override protected void onPause() {
@@ -314,7 +295,6 @@ public final class PatchActivity extends UnityPlayerActivity {
 
     private void stopWatchingInbox() {
         importResumed = false;
-        importMain.removeCallbacks(refreshInbox);
         importMain.removeCallbacks(scanAgain);
         if (inboxObserver != null) {
             inboxObserver.stopWatching();

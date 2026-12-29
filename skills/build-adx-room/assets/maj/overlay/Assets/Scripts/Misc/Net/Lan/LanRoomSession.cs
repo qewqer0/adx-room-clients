@@ -208,7 +208,8 @@ namespace MajdataPlay.Net.Lan
         /// <param name="action">One of list, create, or join.</param>
         /// <param name="password">The optional cloud-room password, retained only by the live connection form.</param>
         /// <param name="roomType">Requested host policy or random selection on capable servers.</param>
-        internal void Connect(string address, string name, string code, string action, string password = "", string roomType = "fixed")
+        /// <param name="rememberGuest">Keep the local guest name separate from account names.</param>
+        internal void Connect(string address, string name, string code, string action, string password = "", string roomType = "fixed", bool rememberGuest = true)
         {
             Run(async token =>
             {
@@ -294,7 +295,7 @@ namespace MajdataPlay.Net.Lan
                 }
                 PlayerPrefs.SetString("LanRoomAddress", client.Authority);
                 PlayerPrefs.SetString(trustKey, client.Fingerprint);
-                PlayerPrefs.SetString("LanRoomName", name.Trim());
+                if (rememberGuest) PlayerPrefs.SetString("LanRoomName", name.Trim());
                 PlayerPrefs.Save();
             });
         }

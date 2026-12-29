@@ -66,7 +66,7 @@ final class RoomLibrary {
         try {
             JSONObject me = new RoomClient(origin, pin).account(ACCOUNT + "me", session.token, null);
             JSONObject account = me.optJSONObject("account");
-            if (account != null) return account.getString("username");
+            if (account != null) return updateProfile(session, account);
         } catch (RoomClient.HttpError error) {
             if (!expired(error)) throw new IOException(errorText(error), error);
         }
@@ -130,6 +130,61 @@ final class RoomLibrary {
             }, error -> { status.setText(errorText(error)); submit.setEnabled(true); });
         });
         return submit;
+    }
+
+    private synchronized String updateProfile(Session previous, JSONObject profile) throws Exception {
+        JSONObject saved = new JSONObject(preferences.getString(previous.key, "{}"));
+        if (!previous.token.equals(saved.optString("token")) || !previous.username().equals(profile.getString("username"))) {
+            throw new IOException("登录状态已变化，请重试");
+        }
+        saveSession(previous.key, saved.put("account", profile));
+        return new Session(previous.key, previous.token, profile).displayName();
+    }
+
+    void editName(String origin, String pin, Runnable changed) {
+        Session active = session(origin, pin);
+        if (active == null) {
+            showAccount(origin, pin, false, () -> editName(origin, pin, changed));
+            return;
+        }
+        LinearLayout body = layout("编辑联机名称");
+        body.addView(label("登录用户名  " + active.username() + "\n名称下次进房生效，登录仍用原用户名。", 14));
+        EditText input = field("名称（1 至 18 个字符）", InputType.TYPE_CLASS_TEXT);
+        input.setText(active.displayName());
+        body.addView(input);
+        TextView status = label("", 13);
+        body.addView(status);
+        AlertDialog page = show(body);
+        Button save = button("保存名称", () -> {});
+        RoomStyle.button(save, true);
+        RoomStyle.add(body, save, 8);
+        save.setOnClickListener(v -> {
+            String next = input.getText().toString().trim();
+            if (next.isEmpty() || next.length() > 18 || next.contains("<") || next.contains(">")) {
+                status.setText("请输入 1 至 18 个字符，不含尖括号");
+                return;
+            }
+            save.setEnabled(false);
+            status.setText("正在保存…");
+            run(() -> {
+                JSONObject reply = new RoomClient(origin, pin).account(ACCOUNT + "display-name", active.token,
+                        new JSONObject().put("displayName", next));
+                JSONObject profile = reply.getJSONObject("account");
+                if (profile.optString("displayName").isEmpty()) throw new IOException("服务器未确认改名");
+                return updateProfile(active, profile);
+            }, name -> {
+                if (!page.isShowing()) return;
+                page.dismiss();
+                changed.run();
+                inform("名称已更新，下次进房生效");
+            }, error -> {
+                if (expired(error)) clearSession(active);
+                if (!page.isShowing()) return;
+                save.setEnabled(true);
+                status.setText(error instanceof RoomClient.HttpError && ((RoomClient.HttpError)error).status == 404
+                        ? "当前服务器尚未支持改名" : errorText(error));
+            });
+        });
     }
 
     /** In-person recovery is handled by the administrator. This form can change only the active account. */
@@ -458,8 +513,8 @@ final class RoomLibrary {
             return new DownloadResult(saved, skipped, failed, lastError);
         }, result -> {
             progress.dismiss();
-            if (result.saved > 0) activity.refreshImportedCharts();
             inform((stop.get() ? "已停止 · " : "") + "已导入 " + result.saved + " 张"
+                    + (result.saved > 0 ? "，联机可直接准备，单机请手动刷新" : "")
                     + (result.skipped > 0 ? "，本地已有，跳过 " + result.skipped + " 张" : "")
                     + (result.failed > 0 ? "，失败 " + result.failed + " 张。" + result.error : ""));
         }, error -> { progress.dismiss(); inform(errorText(error)); });
@@ -860,6 +915,11 @@ final class RoomLibrary {
         final JSONObject account;
         Session(String key, String token, JSONObject account) { this.key = key; this.token = token; this.account = account; }
         String username() { return account.optString("username"); }
+        String displayName() {
+            String value = account.optString("displayName", "").trim();
+            if (value.isEmpty()) value = username();
+            return value.length() <= 18 ? value : value.substring(0, Character.isHighSurrogate(value.charAt(17)) ? 17 : 18);
+        }
     }
 
     static final class Pick {

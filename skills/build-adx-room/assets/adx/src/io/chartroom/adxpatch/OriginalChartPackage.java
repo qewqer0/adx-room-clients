@@ -199,13 +199,30 @@ final class OriginalChartPackage {
         return result;
     }
 
+    // Hints may outlive a move or an edit. Never accept a path on name alone.
+    static File roomCopy(File dataRoot, File cache, String contentHash, String core) throws Exception {
+        File root = levels(dataRoot);
+        if (!contentHash.isEmpty()) {
+            File cached = cachedCloud(dataRoot, cache, contentHash, core);
+            if (cached != null) return cached;
+        }
+        File found = LocalChartIndex.findIdentity(root, core);
+        if (found != null && !contentHash.isEmpty()) rememberCloud(dataRoot, cache, contentHash, core, found);
+        return found;
+    }
+
     static File cachedCloud(File dataRoot, File cache, String contentHash) throws Exception {
+        return cachedCloud(dataRoot, cache, contentHash, "");
+    }
+
+    private static File cachedCloud(File dataRoot, File cache, String contentHash, String core) throws Exception {
         if (!contentHash.matches("[a-f0-9]{64}")) throw new IOException("云谱指纹无效");
         File root = levels(dataRoot);
         File folder = new File(root, "云房间谱面-" + contentHash);
         try {
             if (folder.isDirectory() && folder.equals(folder.getCanonicalFile())
-                    && CloudChartPackage.matchesFolder(folder, contentHash)) return folder;
+                    && (core.isEmpty() ? CloudChartPackage.matchesFolder(folder, contentHash)
+                                       : core.equals(LocalChartIndex.identity(folder)))) return folder;
         } catch (java.io.InterruptedIOException cancelled) {
             throw cancelled;
         } catch (IOException ignored) { }
@@ -214,7 +231,7 @@ final class OriginalChartPackage {
             JSONObject record = new JSONObject(new String(RoomClient.read(input, 8192), StandardCharsets.UTF_8));
             File local = new File(root, record.getString("path")).getCanonicalFile();
             String expected = record.getString("identity");
-            return inside(root, local) && expected.matches("[a-f0-9]{64}:[a-f0-9]{64}")
+            return inside(root, local) && (core.isEmpty() || core.equals(expected)) && expected.matches("[a-f0-9]{64}:[a-f0-9]{64}")
                     && expected.equals(LocalChartIndex.identity(local)) ? local : null;
         } catch (java.io.InterruptedIOException cancelled) {
             throw cancelled;

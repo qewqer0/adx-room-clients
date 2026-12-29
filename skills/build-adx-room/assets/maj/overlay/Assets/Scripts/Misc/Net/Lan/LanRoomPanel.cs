@@ -318,12 +318,14 @@ namespace MajdataPlay.Net.Lan
             _address.onValueChanged.AddListener(value =>
             {
                 HighlightServer(value);
+                SyncNickname();
                 ResetDiscovery();
             });
             _typeButton = ButtonAt(_connect, TypeLabel(0), 26, -308, 628, 42, CycleRoomType);
             _password = Field(_connect, T("房间密码（可选）", "Room password (optional)"), null, 26, -134, 438, 48);
             _password.contentType = TMP_InputField.ContentType.Password;
             _name = Field(_connect, T("昵称", "Nickname"), "LanRoomName", 26, -191, 379, 18);
+            SyncNickname();
             _code = Field(_connect, T("四位房间码", "4-digit room code"), null, 425, -191, 229, 4);
             _code.contentType = TMP_InputField.ContentType.IntegerNumber;
             _connectionActions = new[]
@@ -1149,12 +1151,26 @@ namespace MajdataPlay.Net.Lan
             }
         }
 
+        private string? _guestNickname;
+
+        private void SyncNickname()
+        {
+            if (_name == null || _address == null) return;
+            if (!_name.readOnly) _guestNickname = _name.text;
+            LanLibraryClient? user = null;
+            try { Libraries.TryGetValue(new LanLibraryClient(_address.text, AdxServer, MajServer).Origin, out user); }
+            catch (ArgumentException) { }
+            _name.readOnly = user?.SignedIn == true;
+            _name.SetTextWithoutNotify(_name.readOnly ? user!.PlayerName : _guestNickname ?? "");
+        }
+
         /// <summary>Submits the current server settings and membership fields.</summary>
         /// <param name="action">The room browser action.</param>
         private void Connect(string action)
         {
             _browserPage = 0;
-            _session.Connect(_address.text, _name.text, _code.text, action, _password.text, RoomTypes[_roomType]);
+            SyncNickname();
+            _session.Connect(_address.text, _name.text, _code.text, action, _password.text, RoomTypes[_roomType], !_name.readOnly);
         }
 
         /// <summary>Chooses Chinese or English for the current player.</summary>

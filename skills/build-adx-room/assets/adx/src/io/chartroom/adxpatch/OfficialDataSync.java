@@ -62,11 +62,6 @@ final class OfficialDataSync {
     private final WirelessDebugAccess access;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Runnable refreshRetry = this::tryRefreshCharts;
-    private boolean refreshPending;
-    private boolean refreshPosted;
-    private int refreshGeneration;
-    private long refreshUntil;
     private boolean running;
     private boolean closed;
 
@@ -128,7 +123,6 @@ final class OfficialDataSync {
 
     void close() {
         closed = true;
-        main.removeCallbacks(refreshRetry);
         access.close();
         worker.shutdownNow();
     }
@@ -322,6 +316,7 @@ final class OfficialDataSync {
             }
             String scores = stageScores(files, incoming, local, hashes);
             return "已处理 " + processed + " 张谱面 · 新增 " + changes.files + " 个文件"
+                    + (changes.files > 0 ? " · 联机可直接准备，单机请手动刷新" : "")
                     + (changes.reused == 0 ? "" : " · 已复用 " + changes.reused + " 张本地同谱")
                     + conflictMessage(changes) + (scores.isEmpty() ? "" : " · " + scores);
         } catch (Exception error) {
@@ -329,7 +324,6 @@ final class OfficialDataSync {
             String detail = error instanceof IOException ? error.getMessage() : "无法完成官方谱面导入";
             throw new IOException("已处理 " + processed + " / " + charts.size() + " 张 · " + detail, error);
         } finally {
-            if (changes.files > 0) activity.runOnUiThread(this::refreshCharts);
             remove(incoming);
         }
     }
@@ -786,32 +780,6 @@ final class OfficialDataSync {
     }
 
     private void toast(String text) { Toast.makeText(activity, text, Toast.LENGTH_LONG).show(); }
-
-    void refreshCharts() {
-        refreshPending = true;
-        refreshGeneration++;
-        onGameFocused();
-    }
-
-    void onGameFocused() {
-        if (closed || !refreshPending || !activity.hasWindowFocus()) return;
-        refreshUntil = SystemClock.elapsedRealtime() + 30_000;
-        main.removeCallbacks(refreshRetry);
-        main.post(refreshRetry);
-    }
-
-    private void tryRefreshCharts() {
-        if (closed || !refreshPending || refreshPosted || !activity.hasWindowFocus()
-                || SystemClock.elapsedRealtime() >= refreshUntil) return;
-        int generation = refreshGeneration;
-        refreshPosted = OriginalSelection.refreshLibrary(refreshed -> {
-            refreshPosted = false;
-            if (closed) return;
-            if (refreshed && generation == refreshGeneration) refreshPending = false;
-            if (refreshPending) main.postDelayed(refreshRetry, 900);
-        });
-        if (!refreshPosted) main.postDelayed(refreshRetry, 900);
-    }
 
     private static String conflictMessage(Change changes) {
         return changes.conflicts == 0 ? "" : " · 已保留本地 " + changes.conflicts + " 个同名异谱目录";

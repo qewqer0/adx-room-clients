@@ -104,18 +104,41 @@ final class LocalChartIndex {
         return find(levels, candidate, 0);
     }
 
+    // Reuse across room IDs, changed covers, difficulty switches and ZIP repacks.
+    // Cache positive locations only, and re-hash the actual files before each hit.
+    private static final Map<String,File> locations = new java.util.LinkedHashMap<String,File>(128, .75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String,File> eldest) { return size() > 512; }
+    };
+
     static File findIdentity(File folder, String identity) throws Exception {
         if (!identity.matches("[a-f0-9]{64}:[a-f0-9]{64}")) return null;
-        return search(folder.getCanonicalFile(), identity, 0);
+        File root = folder.getCanonicalFile();
+        File hint;
+        synchronized (locations) { hint = locations.get(identity); }
+        if (hint != null && hint.getPath().startsWith(root.getPath() + File.separator)
+                && canonical(hint) && matchesIdentity(hint.listFiles(), identity)) return hint;
+        File found = search(root, identity, 0);
+        if (found != null) synchronized (locations) { locations.put(identity, found); }
+        return found;
+    }
+
+    private static boolean matchesIdentity(File[] entries, String identity) throws Exception {
+        Core core = Core.read(entries);
+        try {
+            return core != null && identity.startsWith(RoomClient.hex(core.chartHash()) + ":")
+                    && identity.endsWith(":" + RoomClient.hex(core.trackHash()));
+        } catch (InterruptedIOException cancelled) {
+            throw cancelled;
+        } catch (IOException moved) {
+            return false;
+        }
     }
 
     private static File search(File folder, String identity, int depth) throws Exception {
         RoomClient.checkCancelled();
         File[] entries = folder.listFiles();
         if (entries == null) return null;
-        Core core = Core.read(entries);
-        if (core != null && identity.startsWith(RoomClient.hex(core.chartHash()) + ":")
-                && identity.endsWith(":" + RoomClient.hex(core.trackHash()))) return folder;
+        if (depth > 0 && matchesIdentity(entries, identity)) return folder;
         if (depth < 20) for (File child : entries) {
             if (child.isDirectory() && !child.isHidden() && canonical(child)) {
                 File match = search(child, identity, depth + 1);

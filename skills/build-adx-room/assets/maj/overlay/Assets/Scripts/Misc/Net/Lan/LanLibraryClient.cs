@@ -51,6 +51,27 @@ namespace MajdataPlay.Net.Lan
         /// <summary>Gets whether the caller has a valid in-memory identity.</summary>
         internal bool SignedIn => _token != null && Account != null;
 
+        internal string PlayerName
+        {
+            get
+            {
+                var value = (string?)Account?["displayName"];
+                if (string.IsNullOrWhiteSpace(value)) value = (string?)Account?["username"] ?? "";
+                return value.Length <= 18 ? value : value.Substring(0, char.IsHighSurrogate(value[17]) ? 17 : 18);
+            }
+        }
+
+        internal async Task RenameAsync(string name, CancellationToken ct)
+        {
+            var token = _token;
+            var result = await JsonAsync("/api/accounts/display-name", new JObject { ["displayName"] = name }, true, ct);
+            ct.ThrowIfCancellationRequested();
+            if (token == null || token != _token || result["account"] is not JObject account ||
+                (string?)account["username"] != (string?)Account?["username"] || string.IsNullOrWhiteSpace((string?)account["displayName"]))
+                throw new InvalidDataException();
+            Account = account;
+        }
+
         /// <summary>Checks directory access independently from download permission.</summary>
         internal bool CanBrowse => SignedIn && (string?)Account?["status"] == "active" &&
             ((bool?)Account?["download"] == true || (bool?)Account?["upload"] == true);

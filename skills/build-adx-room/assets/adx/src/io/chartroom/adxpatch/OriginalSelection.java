@@ -48,8 +48,11 @@ final class OriginalSelection {
         return relativePath + "|" + id;
     }
 
+    private static native boolean modsOffNative();
+    static boolean modsOff() { return AVAILABLE && modsOffNative(); }
+
     boolean startGame() {
-        return AVAILABLE && startNative(relativePath, id);
+        return modsOff() && startNative(relativePath, id);
     }
 
     static void blockRoundRestart(boolean blocked) {
@@ -83,9 +86,9 @@ final class OriginalSelection {
         return onUnityThread(OriginalSelection::refreshNative, result);
     }
 
-    static boolean selectChart(String relativePath, int difficulty) {
+    static boolean selectChart(String relativePath, int difficulty, Consumer<Boolean> result) {
         return relativePath != null && !relativePath.isEmpty() && difficulty >= 1 && difficulty <= 8
-                && onUnityThread(() -> selectNative(relativePath, difficulty), null);
+                && onUnityThread(() -> selectNative(relativePath, difficulty), result);
     }
 
     private static boolean onUnityThread(UnityCommand task, Consumer<Boolean> result) {
